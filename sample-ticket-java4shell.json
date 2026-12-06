@@ -1,0 +1,40 @@
+{
+  "ticket": {
+    "number": "VULN0112044",
+    "short_description": "Qualys QID-91044: Java4Shell - HotSpot Base64 Decoder Heap Buffer Overflow (CVE-2026-114938)",
+    "source": "Qualys VMDR",
+    "priority": "1 - Critical",
+    "state": "New",
+    "assignment_group": "AppSec - Dependency Remediation",
+    "opened_at": "2026-12-06T12:03:00Z"
+  },
+  "finding": {
+    "qid": "91044",
+    "cve": "CVE-2026-114938",
+    "cvss_base": 9.1,
+    "cvss_vector": "AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+    "title": "\"Java4Shell\" - HotSpot JVM Base64 Intrinsic Heap Buffer Overflow",
+    "description": "DEMO/UNVERIFIED FINDING: claimed heap buffer overflow in the HotSpot JVM's hardware-accelerated (AVX-512 VBMI) Base64 decoder intrinsic, said to affect unpatched Java 17/21/25 runtimes on x86-64. Provided by the ticket requester for pipeline demo purposes; could not be confirmed against NVD or a vendor advisory. Treat as illustrative only.",
+    "affected_package": "eclipse-temurin (OpenJDK base image)",
+    "affected_version": "21.0.1_12-jdk-jammy",
+    "fixed_version": "21.0.13_11-jdk-jammy",
+    "mitigation_flag": "-XX:-UseBASE64Intrinsics",
+    "detection_method": "Container base-image scan (Dockerfile) + runtime JVM flag check",
+    "patch_files": [
+      { "file": "Dockerfile", "old_line": "FROM eclipse-temurin:21.0.1_12-jdk-jammy", "new_line": "FROM eclipse-temurin:21.0.13_11-jdk-jammy" },
+      { "file": "entrypoint.sh", "old_line": "exec java -jar /app/order-service.jar", "new_line": "exec java -XX:-UseBASE64Intrinsics -jar /app/order-service.jar" }
+    ],
+    "asset": {
+      "hostname": "ci-runner-21",
+      "repo_hint": "order-service",
+      "ip": "10.12.44.63",
+      "environment": "dev"
+    }
+  },
+  "cmdb_ci": {
+    "name": "order-service",
+    "repository_url": "https://github.com/example-org/order-service",
+    "owning_team": "Orders Platform",
+    "primary_contact": "priya.nair@example.com"
+  }
+}

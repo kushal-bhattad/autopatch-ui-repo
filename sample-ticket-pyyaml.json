@@ -1,0 +1,35 @@
+{
+  "ticket": {
+    "number": "VULN0108217",
+    "short_description": "Qualys QID-372313: PyYAML Insecure Deserialization (CVE-2020-14343)",
+    "source": "Qualys VMDR",
+    "priority": "1 - Critical",
+    "state": "New",
+    "assignment_group": "AppSec - Dependency Remediation",
+    "opened_at": "2026-12-06T07:52:00Z"
+  },
+  "finding": {
+    "qid": "372313",
+    "cve": "CVE-2020-14343",
+    "cvss_base": 9.8,
+    "cvss_vector": "AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+    "title": "PyYAML full_load/unsafe_load Arbitrary Code Execution",
+    "description": "PyYAML before 5.4 is vulnerable to arbitrary code execution when it processes untrusted YAML files through the full_load method or the FullLoader loader, because the constructors in the python/object/apply tags allow instantiation of arbitrary Python objects.",
+    "affected_package": "PyYAML",
+    "affected_version": "5.3.1",
+    "fixed_version": "5.4",
+    "detection_method": "Software Composition Analysis (requirements.txt)",
+    "asset": {
+      "hostname": "ci-runner-12",
+      "repo_hint": "billing-api",
+      "ip": "10.12.44.47",
+      "environment": "dev"
+    }
+  },
+  "cmdb_ci": {
+    "name": "billing-api",
+    "repository_url": "https://github.com/example-org/billing-api",
+    "owning_team": "Payments Platform",
+    "primary_contact": "arjun.mehta@example.com"
+  }
+}

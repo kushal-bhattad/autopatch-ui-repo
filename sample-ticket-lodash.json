@@ -1,0 +1,35 @@
+{
+  "ticket": {
+    "number": "VULN0104832",
+    "short_description": "Qualys QID-38: Prototype Pollution in lodash (CVE-2020-8203)",
+    "source": "Qualys VMDR",
+    "priority": "2 - High",
+    "state": "New",
+    "assignment_group": "AppSec - Dependency Remediation",
+    "opened_at": "2026-12-05T09:14:00Z"
+  },
+  "finding": {
+    "qid": "38",
+    "cve": "CVE-2020-8203",
+    "cvss_base": 7.4,
+    "cvss_vector": "AV:N/AC:L/Au:S/C:N/I:P/A:P",
+    "title": "lodash Prototype Pollution",
+    "description": "Versions of lodash prior to 4.17.19 are vulnerable to prototype pollution via the _.merge, _.mergeWith and _.defaultsDeep functions, which can allow an attacker to modify the prototype of Object and inject arbitrary properties.",
+    "affected_package": "lodash",
+    "affected_version": "4.17.15",
+    "fixed_version": "4.17.21",
+    "detection_method": "Software Composition Analysis (package.json)",
+    "asset": {
+      "hostname": "ci-runner-07",
+      "repo_hint": "inventory-service",
+      "ip": "10.12.44.21",
+      "environment": "dev"
+    }
+  },
+  "cmdb_ci": {
+    "name": "inventory-service",
+    "repository_url": "https://github.com/example-org/inventory-service",
+    "owning_team": "Supply Chain Platform",
+    "primary_contact": "jane.doe@example.com"
+  }
+}

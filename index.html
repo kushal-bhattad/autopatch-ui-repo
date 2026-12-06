@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AutoPatch — AI Vulnerability Remediation Prototype</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<style>
+  :root{
+    --bg:#0b0e14; --panel:#11151f; --panel2:#161b27; --border:#232a3a;
+    --text:#e7ebf3; --muted:#8b93a7; --accent:#5b8cff; --accent2:#9b7bff;
+    --amber:#e8a93a; --green:#39c97a; --red:#ef5a6f; --mono:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+  .topbar{display:flex;align-items:center;justify-content:space-between;padding:16px 28px;border-bottom:1px solid var(--border);background:linear-gradient(180deg,#0e1220,#0b0e14);}
+  .brand{display:flex;align-items:center;gap:12px;}
+  .brand .logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:flex;align-items:center;justify-content:center;font-weight:700;}
+  .brand h1{font-size:16px;margin:0;}
+  .brand span{font-size:12px;color:var(--muted);}
+  .badge{font-size:11px;padding:4px 10px;border:1px solid var(--border);border-radius:999px;color:var(--muted);background:var(--panel);}
+  .topbar-right{display:flex;gap:10px;align-items:center;}
+</style>
+<div class="topbar">
+  <div class="brand">
+    <div class="logo"><i class="fa-solid fa-shield-halved"></i></div>
+    <div><h1>AutoPatch <span style="color:var(--muted);font-weight:400;">· Remediation Orchestrator</span></h1>
+    <span>Prototype — Qualys/ServiceNow → Repo match → Patch → PR → CI verify</span></div>
+  </div>
+  <div class="topbar-right">
+    <span class="badge"><i class="fa-regular fa-circle-dot" style="color:var(--green);"></i> Demo mode (no live systems)</span>
+    <span class="badge" id="resetBtn" style="cursor:pointer;"><i class="fa-solid fa-rotate-left"></i> Reset run</span>
+  </div>
+</div>
+
+<style>
+  .stepper{display:flex;gap:6px;padding:16px 28px;border-bottom:1px solid var(--border);background:var(--panel);}
+  .step{flex:1;padding:10px 14px;border-radius:10px;background:var(--panel2);border:1px solid var(--border);font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:8px;transition:.25s;}
+  .step .n{width:20px;height:20px;border-radius:50%;background:#232a3a;color:var(--muted);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex:none;}
+  .step.active{border-color:var(--accent);color:var(--text);box-shadow:0 0 0 1px rgba(91,140,255,.25) inset;}
+  .step.active .n{background:var(--accent);color:#fff;}
+  .step.done{color:var(--green);border-color:rgba(57,201,122,.35);}
+  .step.done .n{background:var(--green);color:#06261a;}
+</style>
+<div class="stepper" id="stepper"></div>
+
+<style>
+  .layout{display:grid;grid-template-columns:400px 1fr;gap:0;min-height:calc(100vh - 140px);}
+  .left{border-right:1px solid var(--border);padding:22px;background:var(--panel);}
+  .right{padding:22px 28px;display:flex;flex-direction:column;gap:16px;}
+  h3.sec{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;}
+  .card{background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:16px;}
+  textarea{width:100%;min-height:220px;background:#0c1019;color:#c9d3e6;border:1px solid var(--border);border-radius:10px;padding:12px;font-family:var(--mono);font-size:11.5px;resize:vertical;}
+  .btnrow{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;}
+  button{cursor:pointer;border:none;border-radius:9px;padding:10px 16px;font-size:13px;font-weight:600;transition:.15s;}
+  button.primary{background:linear-gradient(135deg,var(--accent),#4169e8);color:#fff;}
+  button.primary:disabled{opacity:.4;cursor:not-allowed;}
+  button.ghost{background:var(--panel);border:1px solid var(--border);color:var(--text);}
+  button.approve{background:var(--green);color:#06261a;}
+  button.deny{background:var(--red);color:#2a0810;}
+  button:hover:not(:disabled){filter:brightness(1.08);}
+  .dropzone{border:1.5px dashed var(--border);border-radius:10px;padding:14px;text-align:center;color:var(--muted);font-size:12px;margin-top:10px;}
+  .dropzone.drag{border-color:var(--accent);color:var(--accent);}
+</style>
+
+<div class="layout">
+
+  <!-- LEFT: ticket intake -->
+  <div class="left">
+    <h3 class="sec"><i class="fa-regular fa-file-lines"></i> 1 · Incoming ticket (ServiceNow / Qualys)</h3>
+    <div class="card">
+      <textarea id="ticketInput" spellcheck="false"></textarea>
+      <div class="dropzone" id="dropzone">drag &amp; drop a ticket .json here, or paste above</div>
+      <input type="file" id="fileInput" accept=".json" style="display:none;">
+      <div class="btnrow">
+        <button class="ghost" id="loadSample1Btn" title="Node.js / lodash"><i class="fa-solid fa-file-import"></i> lodash (CVE-2020-8203)</button>
+        <button class="ghost" id="loadSample2Btn" title="Python / PyYAML"><i class="fa-solid fa-file-import"></i> PyYAML (CVE-2020-14343)</button>
+        <button class="ghost" id="loadSample3Btn" title="Java / OpenJDK"><i class="fa-solid fa-file-import"></i> Java4Shell (CVE-2026-114938)</button>
+      </div>
+      <div class="btnrow">
+        <button class="ghost" id="uploadBtn"><i class="fa-solid fa-upload"></i> Upload ticket file</button>
+      </div>
+      <div class="btnrow">
+        <button class="primary" id="prescreenBtn" style="flex:1;"><i class="fa-solid fa-magnifying-glass"></i>&nbsp; Prescreen &amp; match repo</button>
+      </div>
+    </div>
+
+    <h3 class="sec" style="margin-top:22px;"><i class="fa-brands fa-github"></i> Connected repos (demo registry)</h3>
+    <div class="card" id="repoRegistry" style="font-size:12px;color:var(--muted);"></div>
+  </div>
+
+  <!-- RIGHT: pipeline -->
+  <div class="right">
+
+    <div class="card" id="matchCard" style="display:none;">
+      <h3 class="sec"><i class="fa-solid fa-code-branch"></i> 2 · Asset &amp; repo match</h3>
+      <div id="matchBody" style="font-size:13px;line-height:1.7;"></div>
+    </div>
+
+    <div class="card" id="findingCard" style="display:none;">
+      <h3 class="sec"><i class="fa-solid fa-bug"></i> 3 · Vulnerability &amp; proposed fix</h3>
+      <div id="findingBody"></div>
+      <div id="diffBody"></div>
+      <div class="card" style="margin-top:14px;background:#1a1510;border-color:#3a2d16;" id="gateCard">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+          <i class="fa-solid fa-user-shield" style="color:var(--amber);"></i>
+          <strong style="font-size:13px;">Human gate — developer review required before patch is applied</strong>
+        </div>
+        <p style="font-size:12.5px;color:var(--muted);margin:0 0 12px;">The orchestrator will not touch the repository until a developer approves this proposed remediation.</p>
+        <div class="btnrow">
+          <button class="approve" id="approveBtn"><i class="fa-solid fa-check"></i> Approve &amp; patch</button>
+          <button class="deny" id="denyBtn"><i class="fa-solid fa-xmark"></i> Deny / request alternative</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="denyResult" style="display:none;background:#1a1012;border-color:#3a1620;">
+      <h3 class="sec" style="color:var(--red);"><i class="fa-solid fa-circle-exclamation"></i> Remediation denied</h3>
+      <p style="font-size:13px;">Ticket routed back to AppSec queue for manual review. No changes were made to <code id="denyRepoName"></code>.</p>
+    </div>
+
+    <div class="card" id="pipelineCard" style="display:none;">
+      <h3 class="sec"><i class="fa-solid fa-terminal"></i> 4–6 · Remediate, deploy &amp; verify (agent log)</h3>
+      <div id="log" style="background:#070a10;border:1px solid var(--border);border-radius:10px;padding:14px;font-family:var(--mono);font-size:12px;line-height:1.8;height:260px;overflow-y:auto;"></div>
+    </div>
+
+    <div class="card" id="prCard" style="display:none;">
+      <h3 class="sec"><i class="fa-brands fa-github"></i> Pull request</h3>
+      <div id="prBody"></div>
+    </div>
+
+    <div class="card" id="finalCard" style="display:none;background:#0f1b14;border-color:#1e3a2a;">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <i class="fa-solid fa-circle-check" style="color:var(--green);font-size:22px;"></i>
+        <div>
+          <strong style="font-size:14.5px;">CVE-2020-8203 resolved and verified</strong>
+          <div style="font-size:12.5px;color:var(--muted);margin-top:3px;">Rescan confirms the finding is closed. ServiceNow ticket auto-closed with evidence attached.</div>
+        </div>
+      </div>
+      <div id="metrics" style="display:flex;gap:28px;margin-top:16px;"></div>
+    </div>
+
+    <div class="card" id="emptyState">
+      <div style="text-align:center;color:var(--muted);padding:60px 10px;">
+        <i class="fa-solid fa-diagram-project" style="font-size:30px;margin-bottom:12px;display:block;"></i>
+        Load or paste a ticket on the left, then run <strong>Prescreen &amp; match repo</strong> to begin.
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+/* ---------- static demo data ---------- */
+
+const SAMPLE_TICKET = {
+  "ticket": {
+    "number": "VULN0104832",
+    "short_description": "Qualys QID-38: Prototype Pollution in lodash (CVE-2020-8203)",
+    "source": "Qualys VMDR",
+    "priority": "2 - High",
+    "state": "New",
+    "assignment_group": "AppSec - Dependency Remediation",
+    "opened_at": "2026-12-05T09:14:00Z"
+  },
+  "finding": {
+    "qid": "38",
+    "cve": "CVE-2020-8203",
+    "cvss_base": 7.4,
+    "cvss_vector": "AV:N/AC:L/Au:S/C:N/I:P/A:P",
+    "title": "lodash Prototype Pollution",
+    "description": "Versions of lodash prior to 4.17.19 are vulnerable to prototype pollution via the _.merge, _.mergeWith and _.defaultsDeep functions, which can allow an attacker to modify the prototype of Object and inject arbitrary properties.",
+    "affected_package": "lodash",
+    "affected_version": "4.17.15",
+    "fixed_version": "4.17.21",
+    "branch": "fix/CVE-2020-8203-lodash-bump",
+    "detection_method": "Software Composition Analysis (package.json)",
+    "asset": { "hostname": "ci-runner-07", "repo_hint": "inventory-service", "ip": "10.12.44.21", "environment": "dev" }
+  },
+  "cmdb_ci": {
+    "name": "inventory-service",
+    "repository_url": "https://github.com/example-org/inventory-service",
+    "owning_team": "Supply Chain Platform",
+    "primary_contact": "jane.doe@example.com"
+  }
+};
+
+const SAMPLE_TICKET_2 = {
+  "ticket": {
+    "number": "VULN0108217",
+    "short_description": "Qualys QID-372313: PyYAML Insecure Deserialization (CVE-2020-14343)",
+    "source": "Qualys VMDR",
+    "priority": "1 - Critical",
+    "state": "New",
+    "assignment_group": "AppSec - Dependency Remediation",
+    "opened_at": "2026-12-06T07:52:00Z"
+  },
+  "finding": {
+    "qid": "372313",
+    "cve": "CVE-2020-14343",
+    "cvss_base": 9.8,
+    "cvss_vector": "AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+    "title": "PyYAML full_load/unsafe_load Arbitrary Code Execution",
+    "description": "PyYAML before 5.4 is vulnerable to arbitrary code execution when it processes untrusted YAML files through the full_load method or the FullLoader loader, because the constructors in the python/object/apply tags allow instantiation of arbitrary Python objects.",
+    "affected_package": "PyYAML",
+    "affected_version": "5.3.1",
+    "fixed_version": "5.4",
+    "detection_method": "Software Composition Analysis (requirements.txt)",
+    "asset": { "hostname": "ci-runner-12", "repo_hint": "billing-api", "ip": "10.12.44.47", "environment": "dev" }
+  },
+  "cmdb_ci": {
+    "name": "billing-api",
+    "repository_url": "https://github.com/example-org/billing-api",
+    "owning_team": "Payments Platform",
+    "primary_contact": "arjun.mehta@example.com"
+  }
+};
+
+const SAMPLE_TICKET_3 = {
+  "ticket": {
+    "number": "VULN0112044",
+    "short_description": "Qualys QID-91044: Java4Shell - HotSpot Base64 Decoder Heap Buffer Overflow (CVE-2026-114938)",
+    "source": "Qualys VMDR",
+    "priority": "1 - Critical",
+    "state": "New",
+    "assignment_group": "AppSec - Dependency Remediation",
+    "opened_at": "2026-12-06T12:03:00Z"
+  },
+  "finding": {
+    "qid": "91044",
+    "cve": "CVE-2026-114938",
+    "cvss_base": 9.1,
+    "cvss_vector": "AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+    "title": "\"Java4Shell\" - HotSpot JVM Base64 Intrinsic Heap Buffer Overflow",
+    "description": "DEMO/UNVERIFIED FINDING: a claimed heap buffer overflow in the HotSpot JVM's hardware-accelerated (AVX-512 VBMI) Base64 decoder intrinsic, said to affect unpatched Java 17/21/25 runtimes on x86-64. Supplied by the ticket requester for pipeline-demo purposes; could not be confirmed against NVD or a vendor advisory — shown here as an illustrative finding only.",
+    "affected_package": "eclipse-temurin (OpenJDK base image)",
+    "affected_version": "21.0.1_12-jdk-jammy",
+    "fixed_version": "21.0.13_11-jdk-jammy",
+    "branch": "fix/CVE-2026-114938-jvm-mitigation",
+    "detection_method": "Container base-image scan (Dockerfile) + runtime JVM flag check",
+    "patch_files": [
+      { "file": "Dockerfile", "old_line": "FROM eclipse-temurin:21.0.1_12-jdk-jammy", "new_line": "FROM eclipse-temurin:21.0.13_11-jdk-jammy" },
+      { "file": "entrypoint.sh", "old_line": "exec java -jar /app/order-service.jar", "new_line": "exec java -XX:-UseBASE64Intrinsics -jar /app/order-service.jar" }
+    ],
+    "asset": { "hostname": "ci-runner-21", "repo_hint": "order-service", "ip": "10.12.44.63", "environment": "dev" }
+  },
+  "cmdb_ci": {
+    "name": "order-service",
+    "repository_url": "https://github.com/example-org/order-service",
+    "owning_team": "Orders Platform",
+    "primary_contact": "priya.nair@example.com"
+  }
+};
+
+// Demo "registry" of repos this orchestrator is allowed to touch.
+const REPO_REGISTRY = [
+  { name: "inventory-service", url: "github.com/example-org/inventory-service", lang: "Node.js",             manifest: "package.json" },
+  { name: "billing-api",       url: "github.com/example-org/billing-api",       lang: "Python",               manifest: "requirements.txt" },
+  { name: "order-service",     url: "github.com/example-org/order-service",     lang: "Java (OpenJDK/Temurin)", manifest: "Dockerfile" },
+  { name: "edge-gateway",      url: "github.com/example-org/edge-gateway",      lang: "Go",                   manifest: "go.mod" }
+];
+
+const sources = ["Qualys VMDR advisory", "OSV / GHSA-p6mc-m468-83gw", "Trivy vulnerability DB"];
+
+document.getElementById("repoRegistry").innerHTML = REPO_REGISTRY.map(r =>
+  `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);">
+     <span><i class="fa-brands fa-github" style="color:var(--muted);"></i> ${r.name}</span>
+     <span style="color:#5b8cff;">${r.lang}</span>
+   </div>`
+).join("");
+
+/* ---------- stepper ---------- */
+const STEPS = ["Detect & Ingest","Assess & Analyze","Plan & Approve","Remediate & Test","Deploy","Verify & Close"];
+const stepperEl = document.getElementById("stepper");
+function renderStepper(activeIdx, doneUpTo){
+  stepperEl.innerHTML = STEPS.map((s,i)=>{
+    let cls = "step";
+    if(i < doneUpTo) cls += " done";
+    else if(i === activeIdx) cls += " active";
+    const marker = i < doneUpTo ? '<i class="fa-solid fa-check" style="font-size:10px;"></i>' : (i+1);
+    return `<div class="${cls}"><span class="n">${marker}</span>${s}</div>`;
+  }).join("");
+}
+renderStepper(0,0);
+
+/* ---------- wiring ---------- */
+const ticketInput = document.getElementById("ticketInput");
+ticketInput.value = "";
+document.getElementById("loadSample1Btn").onclick = () => { ticketInput.value = JSON.stringify(SAMPLE_TICKET, null, 2); };
+document.getElementById("loadSample2Btn").onclick = () => { ticketInput.value = JSON.stringify(SAMPLE_TICKET_2, null, 2); };
+document.getElementById("loadSample3Btn").onclick = () => { ticketInput.value = JSON.stringify(SAMPLE_TICKET_3, null, 2); };
+document.getElementById("uploadBtn").onclick = () => document.getElementById("fileInput").click();
+document.getElementById("fileInput").onchange = (e) => {
+  const f = e.target.files[0]; if(!f) return;
+  const reader = new FileReader();
+  reader.onload = () => { ticketInput.value = reader.result; };
+  reader.readAsText(f);
+};
+const dz = document.getElementById("dropzone");
+["dragenter","dragover"].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add("drag"); }));
+["dragleave","drop"].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove("drag"); }));
+dz.addEventListener("drop", e => {
+  const f = e.dataTransfer.files[0]; if(!f) return;
+  const reader = new FileReader();
+  reader.onload = () => { ticketInput.value = reader.result; };
+  reader.readAsText(f);
+});
+
+document.getElementById("resetBtn").onclick = () => location.reload();
+
+const prescreenBtn = document.getElementById("prescreenBtn");
+prescreenBtn.onclick = runPrescreen;
+
+let CURRENT = null; // holds parsed ticket + matched repo for the run
+
+function sleep(ms){ return new Promise(r => setTimeout(r, ms)); }
+
+async function runPrescreen(){
+  let parsed;
+  try { parsed = JSON.parse(ticketInput.value); }
+  catch(e){ alert("That doesn't look like valid JSON yet. Try \"Load sample ticket\" first."); return; }
+
+  prescreenBtn.disabled = true;
+  document.getElementById("emptyState").style.display = "none";
+  renderStepper(0,0);
+
+  const hint = (parsed.cmdb_ci && parsed.cmdb_ci.name) || (parsed.finding && parsed.finding.asset && parsed.finding.asset.repo_hint) || "";
+  const repo = REPO_REGISTRY.find(r => r.name === hint) || null;
+  CURRENT = { ticket: parsed, repo };
+
+  const matchCard = document.getElementById("matchCard");
+  const matchBody = document.getElementById("matchBody");
+  matchCard.style.display = "block";
+  matchBody.innerHTML = `<span style="color:var(--muted);"><i class="fa-solid fa-spinner fa-spin"></i> Matching CMDB CI / repo hint against connected repo registry…</span>`;
+  renderStepper(0,0);
+  await sleep(900);
+
+  if(!repo){
+    matchBody.innerHTML = `<span style="color:var(--red);"><i class="fa-solid fa-triangle-exclamation"></i> No matching repo found for "<b>${hint || "unknown"}</b>". Ticket flagged for manual triage.</span>`;
+    prescreenBtn.disabled = false;
+    return;
+  }
+
+  matchBody.innerHTML = `
+    <div style="display:flex;align-items:center;gap:10px;color:var(--green);margin-bottom:6px;"><i class="fa-solid fa-check-circle"></i> Repo matched</div>
+    <div style="color:var(--muted);">Ticket <b style="color:var(--text);">${parsed.ticket.number}</b> → <b style="color:var(--text);">${repo.name}</b> (${repo.url})</div>
+    <div style="color:var(--muted);margin-top:6px;"><i class="fa-solid fa-code-branch"></i> Cloning <code>${repo.url}</code> (read-only, isolated workspace)…</div>
+  `;
+  await sleep(1000);
+  renderStepper(1,1);
+  matchBody.innerHTML += `<div style="color:var(--green);margin-top:4px;"><i class="fa-solid fa-check"></i> Clone complete · HEAD at <code>main</code> · manifest: <code>${repo.manifest}</code></div>`;
+
+  // finding card
+  const f = parsed.finding;
+  const findingCard = document.getElementById("findingCard");
+  const findingBody = document.getElementById("findingBody");
+  findingCard.style.display = "block";
+  findingBody.innerHTML = `
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+      <span class="badge" style="border-color:var(--red);color:var(--red);">${f.cve}</span>
+      <span class="badge">CVSS ${f.cvss_base}</span>
+      <span class="badge">${f.affected_package}@${f.affected_version}</span>
+      <span class="badge">${parsed.ticket.priority}</span>
+    </div>
+    <p style="font-size:13px;color:var(--muted);line-height:1.6;">${f.description}</p>
+    <div style="font-size:12.5px;color:var(--muted);">Cross-referenced against: ${sources.join(" · ")}</div>
+  `;
+  const patchFiles = getPatchFiles(f, repo);
+  const diffBody = document.getElementById("diffBody");
+  diffBody.innerHTML = `
+    <div style="margin-top:14px;">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px;"><i class="fa-solid fa-wand-magic-sparkles"></i> Proposed automated fix — config/version change (no application logic touched)</div>
+      ${patchFiles.map(pf => `
+      <pre style="background:#070a10;border:1px solid var(--border);border-radius:10px;padding:12px;font-family:var(--mono);font-size:12px;overflow-x:auto;margin-bottom:10px;"><span style="color:#8b93a7;">--- a/${pf.file}
++++ b/${pf.file}</span>
+<span style="color:#ef5a6f;">-${pf.old_line}</span>
+<span style="color:#39c97a;">+${pf.new_line}</span></pre>`).join("")}
+    </div>
+  `;
+  document.getElementById("approveBtn").onclick = () => runRemediation(true);
+  document.getElementById("denyBtn").onclick = () => runRemediation(false);
+  renderStepper(2,1);
+  prescreenBtn.disabled = false;
+}
+
+async function runRemediation(approved){
+  document.getElementById("gateCard").style.opacity = ".5";
+  document.getElementById("approveBtn").disabled = true;
+  document.getElementById("denyBtn").disabled = true;
+  const { ticket, repo } = CURRENT;
+  const f = ticket.finding;
+
+  if(!approved){
+    renderStepper(2,2);
+    document.getElementById("denyRepoName").textContent = repo.name;
+    document.getElementById("denyResult").style.display = "block";
+    return;
+  }
+
+  renderStepper(3,2);
+  const pipelineCard = document.getElementById("pipelineCard");
+  const log = document.getElementById("log");
+  pipelineCard.style.display = "block";
+  const patchFiles = getPatchFiles(f, repo);
+  const branch = getBranch(f);
+  const lines = [
+    ["info","Developer approval received · proceeding with automated remediation"],
+    ["cmd", `git checkout -b ${branch}`],
+    ...patchFiles.flatMap(pf => [
+      ["cmd", `sed -i 's/${escapeForSed(pf.old_line)}/${escapeForSed(pf.new_line)}/' ${pf.file}`],
+      ["ok", `${pf.file}: patched`],
+    ]),
+    ["cmd", "git add -A && git commit -m \"fix(security): resolve " + f.cve + "\""],
+    ["cmd", "git push origin " + branch],
+    ["ok", "Branch pushed"],
+    ["info", "Opening pull request against main…"],
+  ];
+  for(const [type, text] of lines){
+    await sleep(450);
+    appendLog(log, type, text);
+  }
+
+  // PR card
+  await sleep(300);
+  const prCard = document.getElementById("prCard");
+  const prBody = document.getElementById("prBody");
+  prCard.style.display = "block";
+  prBody.innerHTML = `
+    <div style="display:flex;align-items:center;gap:10px;">
+      <i class="fa-solid fa-code-pull-request" style="color:var(--green);font-size:18px;"></i>
+      <div>
+        <div style="font-weight:600;">fix(security): resolve ${f.cve} in ${repo.name}</div>
+        <div style="font-size:12px;color:var(--muted);">${repo.name} #482 · opened by remediation-bot · ${branch} → main</div>
+      </div>
+    </div>
+    <div style="margin-top:12px;font-size:12.5px;color:var(--muted);">Automated patch proposed by remediation-bot after matching Qualys QID-${f.qid} / ${f.cve} against this repo's ${repo.manifest}. Source advisory: ${sources[0]} + ${sources[1]}.</div>
+  `;
+
+  await sleep(500);
+  renderStepper(4,3);
+  const ciSteps = [
+    "Checkout branch & install dependencies",
+    "Lint & unit tests",
+    "Build container image",
+    `Container / dependency scan (trivy fs .) — rescanning for ${f.cve}`,
+    "Deploy to dev/QA"
+  ];
+  for(const step of ciSteps){
+    await sleep(500);
+    appendLog(log, "cmd", `CI » ${step}`);
+    await sleep(350);
+    appendLog(log, "ok", "passed");
+  }
+
+  await sleep(400);
+  renderStepper(5,4);
+  appendLog(log, "info", `Final rescan of deployed artifact: ${f.cve} — not found (0 criticals, 0 highs for ${f.affected_package})`);
+  appendLog(log, "ok", "ServiceNow ticket " + ticket.ticket.number + " auto-closed with scan evidence attached");
+
+  await sleep(400);
+  renderStepper(5,6);
+  const finalCard = document.getElementById("finalCard");
+  finalCard.style.display = "block";
+  document.getElementById("metrics").innerHTML = metricTile("Time to remediate","6m 40s") + metricTile("Human touchpoints","1 (approval only)") + metricTile("Lines changed","1");
+}
+
+function appendLog(log, type, text){
+  const colors = { cmd:"#8b93a7", ok:"#39c97a", info:"#5b8cff" };
+  const prefix = { cmd:"$", ok:"✓", info:"›" };
+  const row = document.createElement("div");
+  row.style.color = colors[type] || "#c9d3e6";
+  row.innerHTML = `<span style="opacity:.6;">${prefix[type]}</span> ${text}`;
+  log.appendChild(row);
+  log.scrollTop = log.scrollHeight;
+}
+
+function metricTile(label, value){
+  return `<div><div style="font-size:18px;font-weight:700;">${value}</div><div style="font-size:11.5px;color:var(--muted);">${label}</div></div>`;
+}
+
+function getPatchFiles(f, repo){
+  if(f.patch_files && f.patch_files.length) return f.patch_files;
+  return [{
+    file: repo.manifest,
+    old_line: `    "${f.affected_package}": "${f.affected_version}",`,
+    new_line: `    "${f.affected_package}": "${f.fixed_version}",`
+  }];
+}
+
+function slug(s){ return String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, ""); }
+
+function getBranch(f){
+  return f.branch || `fix/${f.cve}-${slug(f.affected_package)}-bump`;
+}
+
+function escapeForSed(s){
+  return String(s).replace(/[\/&]/g, "\\$&");
+}
+</script>
+</body>
+</html>
