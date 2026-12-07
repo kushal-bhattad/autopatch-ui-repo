@@ -509,36 +509,48 @@ async function runRemediation(approved){
   renderStepper(4,3);
   const ciSteps = repo.name === "java-order-service"
     ? [
-        "Checkout branch & restore Maven cache",
-        "Compile source with Java 21",
-        "Run unit and package checks",
-        "Build and verify container image",
-        `Trivy rescan for ${f.cve}`,
-        "Deploy to demo/QA environment"
+        "Initialize CI runner and container registry",
+        "Checkout branch & restore Maven/Docker cache",
+        "Compile Java 21 sources",
+        "Run unit and package verification tests",
+        "Run static lint and dependency checks",
+        "Build and verify order-service container image",
+        "Authenticate with GitHub Container Registry",
+        "Push order-service image to registry",
+        `Trivy rescan image for ${f.cve}`,
+        "Deploy patched image to demo/QA environment"
       ]
     : repo.name === "billing-api"
       ? [
-          "Checkout branch & restore Python cache",
+          "Initialize CI runner and container registry",
+          "Checkout branch & restore Python/pip cache",
           "Install dependencies from requirements.txt",
-          "Run Python verification test",
+          "Run PyYAML compatibility unit tests",
+          "Run YAML security and lint checks",
           "Build application artifact",
-          `Trivy rescan for ${f.cve}`,
-          "Deploy to demo/QA environment"
+          "Authenticate with GitHub Container Registry",
+          "Push billing-api image to registry",
+          `Trivy rescan image for ${f.cve}`,
+          "Deploy patched image to demo/QA environment"
         ]
       : [
-          "Checkout branch & restore Node cache",
+          "Initialize CI runner and container registry",
+          "Checkout branch & restore npm/Docker cache",
           "Run npm install and dependency validation",
-          "Run lint and unit-test suite",
-          "Build application artifact",
-          `Trivy rescan for ${f.cve}`,
-          "Deploy to demo/QA environment"
+          "Run lodash unit-test suite",
+          "Run lint and integration checks",
+          "Build inventory-service application artifact",
+          "Authenticate with GitHub Container Registry",
+          "Push inventory-service image to registry",
+          `Trivy rescan image for ${f.cve}`,
+          "Deploy patched image to demo/QA environment"
         ];
 
   let ciFinished = false;
   for (let i = 0; i < ciSteps.length; i++) {
     appendLog(log, "cmd", `CI [${i+1}/${ciSteps.length}] » ${ciSteps[i]}`);
-    await sleep(2200);
-    appendLog(log, "ok", `passed · ${Math.max(1, Math.round((i+1)*1.7))}s`);
+    await sleep(18000);
+    appendLog(log, "ok", `passed · ${((i+1)*18)}s stage time`);
   }
 
   appendLog(log, "info", "Polling live GitHub Actions check status");

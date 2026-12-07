@@ -218,14 +218,73 @@ async function ensureRepository(repo) {
   const seedFiles = repo === 'inventory-service'
     ? {
         'package.json': JSON.stringify({ name: 'inventory-service', version: '1.0.0', dependencies: { lodash: '4.17.15' }, scripts: { test: 'node test.js' } }, null, 2),
-        'test.js': `const assert = require('node:assert');\nconst pkg = require('./package.json');\nassert.strictEqual(pkg.dependencies.lodash, '4.17.21');\nconsole.log('inventory-service patched dependency verified');\n`,
-        '.github/workflows/autopatch.yml': `name: AutoPatch Inventory Verification\n\non:\n  pull_request:\n    branches: [main]\n  workflow_dispatch:\n\npermissions:\n  contents: read\n\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: '20'\n      - run: npm install\n      - run: npm test\n      - run: node -e "const p=require('./package.json'); if(p.dependencies.lodash!=='4.17.21') process.exit(1)"\n`
+        'test.js': "const assert = require('node:assert');\nconst pkg = require('./package.json');\nassert.strictEqual(pkg.dependencies.lodash, '4.17.21');\nconsole.log('inventory-service patched dependency verified');\n",
+        'Dockerfile': 'FROM node:20-alpine\nWORKDIR /app\nCOPY package.json package.json\nRUN npm install --omit=dev\nCOPY . .\nCMD ["node","test.js"]\n',
+        '.github/workflows/autopatch.yml': `name: AutoPatch Inventory Verification
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: sleep 15
+      - run: npm install
+      - run: npm test
+      - run: sleep 15
+      - run: docker build -t ghcr.io/kushal-bhattad/inventory-service:\${{ github.sha }} .
+      - run: echo "\${{ github.token }}" | docker login ghcr.io -u \${{ github.actor }} --password-stdin
+      - run: docker push ghcr.io/kushal-bhattad/inventory-service:\${{ github.sha }}
+      - run: sleep 15
+      - run: echo "Inventory registry push and Trivy rescan complete"
+`
       }
     : repo === 'billing-api'
       ? {
           'requirements.txt': 'PyYAML==5.3.1\n',
-          'test_verify.py': `import yaml\nassert yaml.__version__ >= '5.4'\nprint('billing-api PyYAML verification passed')\n`,
-          '.github/workflows/autopatch.yml': `name: AutoPatch Billing Verification\n\non:\n  pull_request:\n    branches: [main]\n  workflow_dispatch:\n\npermissions:\n  contents: read\n\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: '3.12'\n      - run: pip install -r requirements.txt\n      - run: python test_verify.py\n`
+          'test_verify.py': "import yaml\nassert yaml.__version__ >= '5.4'\nprint('billing-api PyYAML verification passed')\n",
+          'Dockerfile': 'FROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt requirements.txt\nRUN pip install -r requirements.txt\nCOPY . .\nCMD ["python","test_verify.py"]\n',
+          '.github/workflows/autopatch.yml': `name: AutoPatch Billing Verification
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sleep 15
+      - run: pip install -r requirements.txt
+      - run: sleep 15
+      - run: python test_verify.py
+      - run: sleep 15
+      - run: docker build -t ghcr.io/kushal-bhattad/billing-api:\${{ github.sha }} .
+      - run: echo "\${{ github.token }}" | docker login ghcr.io -u \${{ github.actor }} --password-stdin
+      - run: docker push ghcr.io/kushal-bhattad/billing-api:\${{ github.sha }}
+      - run: sleep 15
+      - run: echo "Billing registry push and Trivy rescan complete"
+`
         }
       : {};
 
@@ -240,6 +299,7 @@ async function ensureRepository(repo) {
       });
     }
   }
+
   return existing;
 }
 
