@@ -1,27 +1,27 @@
 {
   "platform": "https://trialyp5fgu.jfrog.io",
   "mcp": "https://trialyp5fgu.jfrog.io/mcp",
-  "mode": "demo-catalog",
+  "mode": "real-artifacts",
   "packages": {
     "lodash": {
       "format": "npm",
       "repository": "npm-autopatch-demo",
-      "name": "lodash",
+      "name": "@autopatch/lodash-remediation",
       "vulnerable": "4.17.15",
       "fixed": "4.17.21",
-      "path": "lodash/-/lodash-4.17.21.tgz",
-      "sha256": "DEMO-SHA256-LODASH-4.17.21",
-      "status": "fixed package available"
+      "path": "@autopatch/lodash-remediation/-/lodash-remediation-4.17.21.tgz",
+      "sha256": "Published in JFrog npm repository",
+      "status": "fixed package published"
     },
     "PyYAML": {
       "format": "pypi",
       "repository": "pypi-autopatch-demo",
       "name": "PyYAML",
       "vulnerable": "5.3.1",
-      "fixed": "5.4",
-      "path": "packages/PyYAML/5.4/PyYAML-5.4.tar.gz",
-      "sha256": "DEMO-SHA256-PYYAML-5.4",
-      "status": "fixed package available"
+      "fixed": "6.0.2",
+      "path": "PyYAML/pyyaml-6.0.2.tar.gz",
+      "sha256": "Published in JFrog PyPI repository",
+      "status": "fixed package published"
     },
     "eclipse-temurin": {
       "format": "docker",
@@ -29,9 +29,9 @@
       "name": "eclipse-temurin",
       "vulnerable": "21.0.1_12-jdk-jammy",
       "fixed": "21.0.8_9-jdk-jammy",
-      "path": "eclipse-temurin/21.0.8_9-jdk-jammy",
-      "sha256": "DEMO-DIGEST-ECLIPSE-TEMURIN-21.0.8",
-      "status": "patched image available"
+      "path": "trialyp5fgu.jfrog.io/docker-autopatch-demo/eclipse-temurin:21.0.8_9-jdk-jammy",
+      "sha256": "sha256:6aac3cb0e9f57b45bc9aef098fb672ddc8fd664bd80f3c5f53dca1ac7dbe1126",
+      "status": "fixed image pushed"
     }
   }
 }

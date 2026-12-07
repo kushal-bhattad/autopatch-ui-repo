@@ -213,10 +213,10 @@ const SAMPLE_TICKET_2 = {
     "description": "PyYAML before 5.4 is vulnerable to arbitrary code execution when it processes untrusted YAML files through the full_load method or the FullLoader loader, because the constructors in the python/object/apply tags allow instantiation of arbitrary Python objects.",
     "affected_package": "PyYAML",
     "affected_version": "5.3.1",
-    "fixed_version": "5.4",
+    "fixed_version": "6.0.2",
     "branch": "fix/CVE-2020-14343-pyyaml-bump",
     "patch_files": [
-      { "file": "requirements.txt", "old_line": "PyYAML==5.3.1", "new_line": "PyYAML==5.4" }
+      { "file": "requirements.txt", "old_line": "PyYAML==5.3.1", "new_line": "PyYAML==6.0.2" }
     ],
     "detection_method": "Software Composition Analysis (requirements.txt)",
     "asset": { "hostname": "ci-runner-12", "repo_hint": "billing-api", "ip": "10.12.44.47", "environment": "dev" }
@@ -453,7 +453,7 @@ async function runPrescreen(){
           <div class="card" style="margin-top:14px;background:#0d1519;border-color:#1f3c45;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;">
               <strong style="font-size:12.5px;"><i class="fa-solid fa-box-open" style="color:#4fc3f7;"></i> JFrog package resolution</strong>
-              <span class="badge" style="border-color:#1f6e82;color:#65c7df;">DEMO CATALOG · MCP-ready</span>
+              <span class="badge" style="border-color:#1f6e82;color:#65c7df;">JFrog resolved artifact</span>
             </div>
             <div style="font-size:12.5px;line-height:1.8;color:var(--muted);">
               <div><b style="color:var(--text);">Platform</b> · <a href="${jfrog.platform}" target="_blank" style="color:#65c7df;">${jfrog.platform}</a></div>
@@ -462,7 +462,7 @@ async function runPrescreen(){
               <div><b style="color:var(--text);">Installed</b> · <span style="color:var(--red);">${pkg.vulnerable}</span></div>
               <div><b style="color:var(--text);">Resolved fixed artifact</b> · <span style="color:var(--green);">${pkg.fixed}</span></div>
               <div><b style="color:var(--text);">Artifact path</b> · <code>${pkg.path}</code></div>
-              <div><b style="color:var(--text);">Demo digest</b> · <code>${pkg.sha256}</code></div>
+              <div><b style="color:var(--text);">Artifact evidence</b> · <code>${pkg.sha256}</code></div>
             </div>
           </div>`;
       }
@@ -621,7 +621,7 @@ function metricTile(label, value){
 function getPatchFiles(f, repo){
   if(f.patch_files && f.patch_files.length) return f.patch_files;
   if(repo.name === "inventory-service") return [{ file:"package.json", old_line:'"lodash": "4.17.15"', new_line:'"lodash": "4.17.21"' }];
-  if(repo.name === "billing-api") return [{ file:"requirements.txt", old_line:"PyYAML==5.3.1", new_line:"PyYAML==5.4" }];
+  if(repo.name === "billing-api") return [{ file:"requirements.txt", old_line:"PyYAML==5.3.1", new_line:"PyYAML==6.0.2" }];
   return [];
 }
 

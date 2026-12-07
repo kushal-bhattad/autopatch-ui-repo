@@ -79,7 +79,7 @@ async function handler(req, res) {
     if (!authenticated) {
       try { await ghToken(); authenticated = true; } catch (_) {}
     }
-    return json(res, 200, { ok: true, githubAuthenticated: authenticated, owner: OWNER, jfrog: { platformUrl: 'https://trialyp5fgu.jfrog.io', mcpUrl: 'https://trialyp5fgu.jfrog.io/mcp', catalogMode: 'demo-catalog' } });
+    return json(res, 200, { ok: true, githubAuthenticated: authenticated, owner: OWNER, jfrog: { platformUrl: 'https://trialyp5fgu.jfrog.io', mcpUrl: 'https://trialyp5fgu.jfrog.io/mcp', catalogMode: 'real-artifacts' } });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/prescreen') {
@@ -132,7 +132,7 @@ async function handler(req, res) {
         patchFiles = repo === 'inventory-service'
           ? [{ file: 'package.json', old_line: '"lodash": "4.17.15"', new_line: '"lodash": "4.17.21"' }]
           : repo === 'billing-api'
-            ? [{ file: 'requirements.txt', old_line: 'PyYAML==5.3.1', new_line: 'PyYAML==5.4' }]
+            ? [{ file: 'requirements.txt', old_line: 'PyYAML==5.3.1', new_line: 'PyYAML==6.0.2' }]
             : [];
       }
       if (!patchFiles.length) throw new Error('Ticket has no patch_files');
