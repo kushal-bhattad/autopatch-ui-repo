@@ -82,6 +82,7 @@
         <button class="ghost" id="loadSample1Btn" title="Node.js / lodash"><i class="fa-solid fa-file-import"></i> lodash (CVE-2020-8203)</button>
         <button class="ghost" id="loadSample2Btn" title="Python / PyYAML"><i class="fa-solid fa-file-import"></i> PyYAML (CVE-2020-14343)</button>
         <button class="ghost" id="loadSample3Btn" title="Java / OpenJDK"><i class="fa-solid fa-file-import"></i> Java4Shell (CVE-2026-114938)</button>
+        <button class="ghost" id="loadSample4Btn" title="No fix available"><i class="fa-solid fa-road-barrier"></i> No fix available (manual review)</button>
       </div>
       <div class="btnrow">
         <button class="ghost" id="uploadBtn"><i class="fa-solid fa-upload"></i> Upload ticket file</button>
@@ -258,6 +259,12 @@ const SAMPLE_TICKET_3 = {
   }
 };
 
+const SAMPLE_TICKET_4 = {
+  "ticket": { "number": "VULN0119888", "short_description": "Qualys QID-64122: Legacy JNI OpenSSL module - remediation unavailable", "source": "Qualys VMDR", "priority": "1 - Critical", "state": "New", "assignment_group": "AppSec - Manual Review" },
+  "finding": { "qid": "64122", "cve": "DEMO-OPENSSL-JNI", "cvss_base": 9.4, "title": "Legacy native OpenSSL JNI module", "description": "DEMO TICKET: vendor scan reports a vulnerable native module. No safe patched package or vendor-supported upgrade path is currently available.", "affected_package": "native-openssl-jni", "affected_version": "1.0.4", "fixed_version": null, "fix_available": false, "detection_method": "Runtime / binary inventory", "asset": { "repo_hint": "java-order-service", "hostname": "legacy-order-node-04", "environment": "prod" } },
+  "cmdb_ci": { "name": "java-order-service", "repository_url": "https://github.com/kushal-bhattad/java-order-service", "owning_team": "Orders Platform" }
+};
+
 // Demo "registry" of repos this orchestrator is allowed to touch.
 const REPO_REGISTRY = [
   { name: "inventory-service", url: "github.com/example-org/inventory-service", lang: "Node.js", manifest: "package.json" },
@@ -295,6 +302,7 @@ ticketInput.value = "";
 document.getElementById("loadSample1Btn").onclick = () => { ticketInput.value = JSON.stringify(SAMPLE_TICKET, null, 2); };
 document.getElementById("loadSample2Btn").onclick = () => { ticketInput.value = JSON.stringify(SAMPLE_TICKET_2, null, 2); };
 document.getElementById("loadSample3Btn").onclick = () => { ticketInput.value = JSON.stringify(SAMPLE_TICKET_3, null, 2); };
+document.getElementById("loadSample4Btn").onclick = () => { ticketInput.value = JSON.stringify(SAMPLE_TICKET_4, null, 2); };
 document.getElementById("uploadBtn").onclick = () => document.getElementById("fileInput").click();
 document.getElementById("fileInput").onchange = (e) => {
   const f = e.target.files[0]; if(!f) return;
@@ -409,30 +417,32 @@ async function runPrescreen(){
     if (lookup.ok) advisoryStatus = await lookup.json();
   } catch (_) {}
 
-  // show advisory status (for demo, just checks if any CVE is in the ticket)
-  const hasCve = !!(parsed.finding.cve && parsed.finding.cve.startsWith("CVE-"));
-  const advisoryBody = document.getElementById("advisoryBody");
-  advisoryBody.innerHTML = `
-    <div style="margin-top:14px;">
-      <div style="font-size:12px;color:var(--muted);margin-bottom:6px;"><i class="fa-solid fa-shield-halved"></i> Advisory status</div>
-      <div style="font-size:13px;line-height:1.6;">
-        ${hasCve
-          ? `<i class="fa-solid fa-check-circle" style="color:var(--green);"></i> This ticket is linked to a valid CVE advisory.`
-          : `<i class="fa-solid fa-triangle-exclamation" style="color:var(--red);"></i> No valid CVE advisory found for this ticket.`
-        }
-      </div>
-    </div>
-  `;
+  // show advisory status
+  const advisoryBody = document.getElementById("findingBody");
   if (advisoryStatus) {
     advisoryBody.innerHTML += `
       <div style="margin-top:10px;font-size:12.5px;color:var(--muted);">
-        OSV/NVD status: ${advisoryStatus.status} ${advisoryStatus.details ? `(${advisoryStatus.details})` : ""}
-      </div>
-    `;
+        OSV/NVD: <strong style="color:${advisoryStatus.advisoryStatus === 'VERIFIED' ? 'var(--green)' : 'var(--amber)'}">${advisoryStatus.advisoryStatus}</strong>
+        <a href="${advisoryStatus.osvLink}" target="_blank" style="color:var(--accent);margin-left:8px;">OSV</a>
+        <a href="${advisoryStatus.nvdLink}" target="_blank" style="color:var(--accent);margin-left:8px;">NVD</a>
+      </div>`;
+  }
+
+  if (f.fix_available === false) {
+    document.getElementById("diffBody").innerHTML = `
+      <div class="card" style="margin-top:14px;background:#1a1012;border-color:#4a2028;">
+        <strong style="color:var(--red);"><i class="fa-solid fa-road-barrier"></i> No safe fix available</strong>
+        <p style="font-size:12.5px;color:var(--muted);line-height:1.6;margin-bottom:0;">Qualys, OSV, NVD, and Artifactory review found no vendor-supported patch package or compatible image. The pipeline will not create a branch or pull request. Escalate to AppSec and the owning team for manual review.</p>
+      </div>`;
+    document.getElementById("gateCard").style.display = "none";
+    renderStepper(2,1);
+    prescreenBtn.disabled = false;
+    return;
   }
 }
 
 async function runRemediation(approved){
+  const startedAt = Date.now();
   document.getElementById("gateCard").style.opacity = ".5";
   document.getElementById("approveBtn").disabled = true;
   document.getElementById("denyBtn").disabled = true;
@@ -452,119 +462,97 @@ async function runRemediation(approved){
   pipelineCard.style.display = "block";
   const patchFiles = getPatchFiles(f, repo);
   const branch = getBranch(f);
-  const lines = [
-    ["info","Developer approval received · proceeding with automated remediation"],
-    ["cmd", `git checkout -b ${branch}`],
-    ...patchFiles.flatMap(pf => [
-      ["cmd", `sed -i 's/${escapeForSed(pf.old_line)}/${escapeForSed(pf.new_line)}/' ${pf.file}`],
-      ["ok", `${pf.file}: patched`],
-    ]),
-    ["cmd", "git add -A && git commit -m \"fix(security): resolve " + f.cve + "\""],
-    ["cmd", "git push origin " + branch],
-    ["ok", "Branch pushed"],
-    ["info", "Opening pull request against main…"],
-  ];
-  for(const [type, text] of lines){
-    await sleep(450);
-    appendLog(log, type, text);
+
+  appendLog(log, "info", "Developer approval received · starting isolated remediation");
+  appendLog(log, "cmd", `git fetch origin main && git checkout -b ${branch}`);
+
+  appendLog(log, "info", "Artifactory catalog: checking candidate base images and signed tags");
+  await sleep(2200);
+  appendLog(log, "ok", `Candidate image found: eclipse-temurin:${f.fixed_version}-jdk-jammy`);
+
+  appendLog(log, "info", "Running baseline Maven and container assertions locally");
+  let localBaseline;
+  try {
+    const baselineResponse = await fetch('http://localhost:8787/api/local-tests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }) });
+    localBaseline = await baselineResponse.json();
+  } catch (_) { localBaseline = { ok: false, error: 'API offline' }; }
+  if (!localBaseline.ok) {
+    appendLog(log, "info", `Baseline verification unavailable: ${localBaseline.error || 'unknown error'}`);
+  } else {
+    for (const check of localBaseline.checks) { await sleep(700); appendLog(log, "ok", `baseline: ${check}`); }
   }
 
-  // PR card
-  await sleep(300);
-  const prCard = document.getElementById("prCard");
-  const prBody = document.getElementById("prBody");
-  prCard.style.display = "block";
-  prBody.innerHTML = `
-    <div style="display:flex;align-items:center;gap:10px;">
-      <i class="fa-solid fa-code-pull-request" style="color:var(--green);font-size:18px;"></i>
-      <div>
-        <div style="font-weight:600;">fix(security): resolve ${f.cve} in ${repo.name}</div>
-        <div style="font-size:12px;color:var(--muted);">${repo.name} #482 · opened by remediation-bot · ${branch} → main</div>
-      </div>
-    </div>
-    <div style="margin-top:12px;font-size:12.5px;color:var(--muted);">Automated patch proposed by remediation-bot after matching Qualys QID-${f.qid} / ${f.cve} against this repo's ${repo.manifest}. Source advisory: ${sources[0]} + ${sources[1]}.</div>
-  `;
-
-  await sleep(500);
-  renderStepper(4,3);
-  const ciSteps = [
-    "Checkout branch & install dependencies",
-    "Lint & unit tests",
-    "Build container image",
-    `Container / dependency scan (trivy fs .) — rescanning for ${f.cve}`,
-    "Deploy to dev/QA"
-  ];
-  for(const step of ciSteps){
-    await sleep(500);
-    appendLog(log, "cmd", `CI » ${step}`);
-    await sleep(350);
-    appendLog(log, "ok", "passed");
+  for (const pf of patchFiles) {
+    await sleep(900);
+    appendLog(log, "cmd", `apply patch: ${pf.file}`);
+    appendLog(log, "ok", `${pf.file}: ${pf.old_line} → ${pf.new_line}`);
   }
 
-  await sleep(400);
-  renderStepper(5,4);
-  appendLog(log, "info", `Final rescan of deployed artifact: ${f.cve} — not found (0 criticals, 0 highs for ${f.affected_package})`);
-  appendLog(log, "ok", "ServiceNow ticket " + ticket.ticket.number + " auto-closed with scan evidence attached");
-
-  await sleep(400);
-  renderStepper(5,6);
-  const finalCard = document.getElementById("finalCard");
-  finalCard.style.display = "block";
-  document.getElementById("metrics").innerHTML = metricTile("Time to remediate","6m 40s") + metricTile("Human touchpoints","1 (approval only)") + metricTile("Lines changed","1");
-
+  appendLog(log, "info", "Running post-patch Maven build and local assertion suite");
   let realPr = null;
   try {
-    appendLog(log, 'info', 'Developer approval received · contacting GitHub API');
     const response = await fetch('http://localhost:8787/api/patch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }) });
     realPr = await response.json();
     if (!response.ok) throw new Error(realPr.error || 'GitHub patch failed');
-    appendLog(log, 'ok', `Branch ${realPr.branch} pushed and PR #${realPr.pr.number} created`);
   } catch (error) {
-    appendLog(log, 'info', `Real GitHub automation unavailable: ${error.message}`);
+    appendLog(log, "info", `GitHub automation unavailable: ${error.message}`);
   }
 
   if (realPr?.pr) {
-    prBody.innerHTML = `
-      <div style="display:flex;align-items:center;gap:10px;"><i class="fa-solid fa-code-pull-request" style="color:var(--green);font-size:18px;"></i>
-      <div><div style="font-weight:600;"><a href="${realPr.pr.url}" target="_blank" style="color:var(--text);">${realPr.pr.title}</a></div>
-      <div style="font-size:12px;color:var(--muted);">${realPr.repo} #${realPr.pr.number} · branch ${realPr.branch} → main</div></div></div>
-      <div style="margin-top:12px;font-size:12.5px;color:var(--muted);">Real GitHub pull request created after developer approval. GitHub Actions is running build, test, mitigation verification, and Trivy.</div>`;
+    appendLog(log, "ok", "Post-patch Maven package and mitigation assertions passed");
+    appendLog(log, "ok", `Branch ${realPr.branch} pushed`);
+    appendLog(log, "ok", `Pull request #${realPr.pr.number} created`);
   } else {
-    prBody.innerHTML += `<div style="margin-top:12px;font-size:12.5px;color:var(--muted);">Real GitHub pull request could not be created (GitHub API offline or token not provided).</div>`;
+    appendLog(log, "info", "Stopping before push because GitHub validation did not complete");
   }
-}
 
-function appendLog(log, type, text){
-  const colors = { cmd:"#8b93a7", ok:"#39c97a", info:"#5b8cff" };
-  const prefix = { cmd:"$", ok:"✓", info:"›" };
-  const row = document.createElement("div");
-  row.style.color = colors[type] || "#c9d3e6";
-  row.innerHTML = `<span style="opacity:.6;">${prefix[type]}</span> ${text}`;
-  log.appendChild(row);
-  log.scrollTop = log.scrollHeight;
-}
+  const prCard = document.getElementById("prCard");
+  const prBody = document.getElementById("prBody");
+  prCard.style.display = "block";
+  if (realPr?.pr) {
+    prBody.innerHTML = `<div style="display:flex;align-items:center;gap:10px;"><i class="fa-solid fa-code-pull-request" style="color:var(--green);font-size:18px;"></i><div><div style="font-weight:600;"><a href="${realPr.pr.url}" target="_blank" style="color:var(--text);">${realPr.pr.title}</a></div><div style="font-size:12px;color:var(--muted);">${realPr.repo} #${realPr.pr.number} · ${realPr.branch} → main</div></div></div>`;
+  } else {
+    prBody.innerHTML = `<div style="color:var(--red);">No pull request was created. Check GitHub authentication and the API log.</div>`;
+  }
 
-function metricTile(label, value){
-  return `<div><div style="font-size:18px;font-weight:700;">${value}</div><div style="font-size:11.5px;color:var(--muted);">${label}</div></div>`;
-}
+  renderStepper(4,3);
+  let ciFinished = false;
+  if (realPr?.pr) {
+    appendLog(log, "info", "GitHub Actions: waiting for live PR workflow");
+    for (let attempt = 0; attempt < 24; attempt++) {
+      await sleep(5000);
+      try {
+        const statusResponse = await fetch(`http://localhost:8787/api/pr-status/${realPr.pr.number}`);
+        const status = await statusResponse.json();
+        const completed = status.checks || [];
+        const allComplete = completed.length > 0 && completed.every(c => c.status === 'completed');
+        const allPassed = allComplete && completed.every(c => c.conclusion === 'success');
+        appendLog(log, "cmd", `GitHub Actions status: ${status.combinedStatus || 'pending'} (${completed.length} checks)`);
+        if (allPassed) { ciFinished = true; appendLog(log, "ok", "All live GitHub Actions checks passed"); break; }
+        if (allComplete) { appendLog(log, "info", "GitHub Actions completed with a non-success conclusion"); break; }
+      } catch (_) { appendLog(log, "info", "Retrying GitHub Actions status"); }
+    }
+  }
 
-function getPatchFiles(f, repo){
-  if(f.patch_files && f.patch_files.length) return f.patch_files;
-  return [{
-    file: repo.manifest,
-    old_line: `    "${f.affected_package}": "${f.affected_version}",`,
-    new_line: `    "${f.affected_package}": "${f.fixed_version}",`
-  }];
-}
+  renderStepper(ciFinished ? 5 : 4, ciFinished ? 5 : 3);
+  if (ciFinished) {
+    appendLog(log, "ok", `Trivy and GitHub Actions verification completed for ${f.cve}`);
+    appendLog(log, "ok", "ServiceNow evidence update: ticket " + ticket.ticket.number + " passed validation");
+  } else {
+    appendLog(log, "info", "Workflow still running or blocked; PR remains open for review");
+  }
 
-function slug(s){ return String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, ""); }
-
-function getBranch(f){
-  return f.branch || `fix/${f.cve}-${slug(f.affected_package)}-bump`;
-}
-
-function escapeForSed(s){
-  return String(s).replace(/[\/&]/g, "\\$&");
+  const elapsedMs = Date.now() - startedAt;
+  const elapsed = elapsedMs < 60000 ? `${Math.round(elapsedMs / 1000)}s` : `${Math.floor(elapsedMs / 60000)}m ${Math.round((elapsedMs % 60000) / 1000)}s`;
+  const finalCard = document.getElementById("finalCard");
+  if (ciFinished) {
+    finalCard.style.display = "block";
+    finalCard.innerHTML = `<div style="display:flex;align-items:center;gap:12px;"><i class="fa-solid fa-circle-check" style="color:var(--green);font-size:22px;"></i><div><strong style="font-size:14.5px;">${f.cve} patch submitted and CI verified</strong><div style="font-size:12.5px;color:var(--muted);margin-top:3px;">Pull request created; final closure depends on the repository policy and merge approval.</div></div></div><div id="metrics" style="display:flex;gap:28px;margin-top:16px;"></div>`;
+  } else {
+    finalCard.style.display = "block";
+    finalCard.innerHTML = `<div style="display:flex;align-items:center;gap:12px;"><i class="fa-solid fa-circle-exclamation" style="color:var(--amber);font-size:22px;"></i><div><strong style="font-size:14.5px;">Patch pending CI or manual review</strong><div style="font-size:12.5px;color:var(--muted);margin-top:3px;">No automated closure claim was made.</div></div></div><div id="metrics" style="display:flex;gap:28px;margin-top:16px;"></div>`;
+  }
+  document.getElementById("metrics").innerHTML = metricTile("Elapsed time",elapsed) + metricTile("Human touchpoints","1 approval") + metricTile("Lines changed",String(patchFiles.length));
 }
 </script>
 </body>

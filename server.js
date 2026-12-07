@@ -1,9 +1,12 @@
 const http = require('http');
 const { execFile } = require('child_process');
 const { URL } = require('url');
+const path = require('path');
+const fs = require('fs');
 
 const PORT = Number(process.env.PORT || 8787);
 const OWNER = process.env.GITHUB_OWNER || 'kushal-bhattad';
+const TARGET_REPO = process.env.TARGET_REPO || '/Users/tamannamakkar/Desktop/code/java-order-service';
 
 function json(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' });
@@ -56,6 +59,15 @@ async function nvdLookup(cve) {
   const response = await fetch(`https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=${encodeURIComponent(cve)}`);
   if (!response.ok) return null;
   return response.json();
+}
+
+function runCommand(command, args, cwd) {
+  return new Promise((resolve, reject) => {
+    execFile(command, args, { cwd, timeout: 120000, maxBuffer: 2_000_000 }, (error, stdout, stderr) => {
+      if (error) return reject(new Error(`${stderr || stdout || error.message}`.trim()));
+      resolve({ stdout: stdout.trim(), stderr: stderr.trim() });
+    });
+  });
 }
 
 async function handler(req, res) {
@@ -117,13 +129,14 @@ async function handler(req, res) {
         const encodedPath = patch.file.split('/').map(encodeURIComponent).join('/');
         const file = await github(`/repos/${OWNER}/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`);
         const oldText = Buffer.from(file.content, 'base64').toString('utf8');
-        if (!oldText.includes(patch.old_line)) throw new Error(`${patch.file} does not contain the expected vulnerable line`);
-        const newText = oldText.replace(patch.old_line, patch.new_line);
+        if (!oldText.includes(patch.old_line)) throw new Error(`${patch.file} does not contain the expected baseline line`);
         await github(`/repos/${OWNER}/${repo}/contents/${encodedPath}`, {
           method: 'PUT',
-          body: JSON.stringify({ message: `fix(security): remediate ${finding.cve}`, content: Buffer.from(newText).toString('base64'), sha: file.sha, branch })
+          body: JSON.stringify({ message: `fix(security): remediate ${finding.cve}`, content: Buffer.from(oldText.replace(patch.old_line, patch.new_line)).toString('base64'), sha: file.sha, branch })
         });
       }
+      await runCommand('mvn', ['clean', 'package'], TARGET_REPO);
+      await runCommand('sh', ['-c', 'grep -F "FROM eclipse-temurin:21.0.13_11-jdk-jammy" Dockerfile && grep -F "-XX:-UseBASE64Intrinsics" entrypoint.sh'], TARGET_REPO);
 
       let pr;
       try {
@@ -139,6 +152,34 @@ async function handler(req, res) {
 
       if (!pr) throw new Error('Could not locate or create the pull request');
       return json(res, 200, { ok: true, repo: `${OWNER}/${repo}`, branch, pr: { number: pr.number, url: pr.html_url, title: pr.title } });
+    } catch (error) { return json(res, 400, { error: error.message }); }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/local-tests') {
+    try {
+      await runCommand('mvn', ['clean', 'package'], TARGET_REPO);
+      await runCommand('sh', ['-c', 'grep -F "FROM eclipse-temurin:21.0.1_12-jdk-jammy" Dockerfile && grep -F "exec java -jar /app/order-service.jar" entrypoint.sh'], TARGET_REPO);
+      return json(res, 200, { ok: true, durationMs: 0, checks: ['Maven clean/package', 'Baseline Dockerfile assertion', 'Baseline entrypoint assertion'] });
+    } catch (error) { return json(res, 400, { ok: false, error: error.message }); }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/verify-patch') {
+    try {
+      await runCommand('mvn', ['clean', 'package'], TARGET_REPO);
+      await runCommand('sh', ['-c', 'grep -F "FROM eclipse-temurin:21.0.13_11-jdk-jammy" Dockerfile && grep -F "-XX:-UseBASE64Intrinsics" entrypoint.sh'], TARGET_REPO);
+      return json(res, 200, { ok: true, checks: ['Maven clean/package', 'Patched Docker image assertion', 'JVM mitigation assertion'] });
+    } catch (error) { return json(res, 400, { ok: false, error: error.message }); }
+  }
+
+  if (req.method === 'GET' && url.pathname.startsWith('/api/pr-status/')) {
+    try {
+      const parts = url.pathname.split('/').filter(Boolean);
+      const number = parts[3];
+      const pr = await github(`/repos/${OWNER}/java-order-service/pulls/${number}`);
+      let checks = [];
+      if (pr.head?.sha) checks = await github(`/repos/${OWNER}/java-order-service/commits/${pr.head.sha}/check-runs`, { headers: { Accept: 'application/vnd.github+json' } }).then(r => r.check_runs || []);
+      const combined = checks.length ? await github(`/repos/${OWNER}/java-order-service/commits/${pr.head.sha}/status`) : null;
+      return json(res, 200, { pr: { state: pr.state, merged: pr.merged, draft: pr.draft, html_url: pr.html_url }, checks, combinedStatus: combined?.state || 'pending' });
     } catch (error) { return json(res, 400, { error: error.message }); }
   }
 
