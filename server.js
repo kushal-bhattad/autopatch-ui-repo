@@ -183,7 +183,7 @@ async function handler(req, res) {
   if (req.method === 'POST' && url.pathname === '/api/verify-patch') {
     try {
       await runCommand('mvn', ['clean', 'package'], TARGET_REPO);
-      await runCommand('sh', ['-c', 'grep -F "FROM eclipse-temurin:21.0.13_11-jdk-jammy" Dockerfile && grep -F "-XX:-UseBASE64Intrinsics" entrypoint.sh'], TARGET_REPO);
+      await runCommand('sh', ['-c', 'grep -F -- "FROM eclipse-temurin:21.0.8_9-jdk-jammy" Dockerfile && grep -F -- "-XX:-UseBASE64Intrinsics" entrypoint.sh'], TARGET_REPO);
       return json(res, 200, { ok: true, checks: ['Maven clean/package', 'Patched Docker image assertion', 'JVM mitigation assertion'] });
     } catch (error) { return json(res, 400, { ok: false, error: error.message }); }
   }

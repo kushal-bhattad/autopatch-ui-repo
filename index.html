@@ -248,11 +248,11 @@ const SAMPLE_TICKET_3 = {
     "description": "DEMO/UNVERIFIED FINDING: a claimed heap buffer overflow in the HotSpot JVM's hardware-accelerated (AVX-512 VBMI) Base64 decoder intrinsic, said to affect unpatched Java 17/21/25 runtimes on x86-64. Supplied by the ticket requester for pipeline-demo purposes; could not be confirmed against NVD or a vendor advisory — shown here as an illustrative finding only.",
     "affected_package": "eclipse-temurin (OpenJDK base image)",
     "affected_version": "21.0.1_12-jdk-jammy",
-    "fixed_version": "21.0.13_11-jdk-jammy",
+    "fixed_version": "21.0.8_9-jdk-jammy",
     "branch": "fix/CVE-2026-114938-jvm-mitigation",
     "detection_method": "Container base-image scan (Dockerfile) + runtime JVM flag check",
     "patch_files": [
-      { "file": "Dockerfile", "old_line": "FROM eclipse-temurin:21.0.1_12-jdk-jammy", "new_line": "FROM eclipse-temurin:21.0.13_11-jdk-jammy" },
+      { "file": "Dockerfile", "old_line": "FROM eclipse-temurin:21.0.1_12-jdk-jammy", "new_line": "FROM eclipse-temurin:21.0.8_9-jdk-jammy" },
       { "file": "entrypoint.sh", "old_line": "exec java -jar /app/order-service.jar", "new_line": "exec java -XX:-UseBASE64Intrinsics -jar /app/order-service.jar" }
     ],
     "asset": { "hostname": "ci-runner-21", "repo_hint": "java-order-service", "ip": "10.12.44.63", "environment": "dev" }
