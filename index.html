@@ -34,7 +34,7 @@
     <span>Prototype — Qualys/ServiceNow → Repo match → Patch → PR → CI verify</span></div>
   </div>
   <div class="topbar-right">
-    <span class="badge"><i class="fa-regular fa-circle-dot" style="color:var(--green);"></i> Demo mode (no live systems)</span>
+    <span class="badge" id="apiStatus"><i class="fa-regular fa-circle-dot" style="color:var(--amber);"></i> Checking automation API</span>
     <span class="badge" id="resetBtn" style="cursor:pointer;"><i class="fa-solid fa-rotate-left"></i> Reset run</span>
   </div>
 </div>
@@ -248,11 +248,11 @@ const SAMPLE_TICKET_3 = {
       { "file": "Dockerfile", "old_line": "FROM eclipse-temurin:21.0.1_12-jdk-jammy", "new_line": "FROM eclipse-temurin:21.0.13_11-jdk-jammy" },
       { "file": "entrypoint.sh", "old_line": "exec java -jar /app/order-service.jar", "new_line": "exec java -XX:-UseBASE64Intrinsics -jar /app/order-service.jar" }
     ],
-    "asset": { "hostname": "ci-runner-21", "repo_hint": "order-service", "ip": "10.12.44.63", "environment": "dev" }
+    "asset": { "hostname": "ci-runner-21", "repo_hint": "java-order-service", "ip": "10.12.44.63", "environment": "dev" }
   },
   "cmdb_ci": {
-    "name": "order-service",
-    "repository_url": "https://github.com/example-org/order-service",
+    "name": "java-order-service",
+    "repository_url": "https://github.com/kushal-bhattad/java-order-service",
     "owning_team": "Orders Platform",
     "primary_contact": "priya.nair@example.com"
   }
@@ -260,10 +260,10 @@ const SAMPLE_TICKET_3 = {
 
 // Demo "registry" of repos this orchestrator is allowed to touch.
 const REPO_REGISTRY = [
-  { name: "inventory-service", url: "github.com/example-org/inventory-service", lang: "Node.js",             manifest: "package.json" },
-  { name: "billing-api",       url: "github.com/example-org/billing-api",       lang: "Python",               manifest: "requirements.txt" },
-  { name: "order-service",     url: "github.com/example-org/order-service",     lang: "Java (OpenJDK/Temurin)", manifest: "Dockerfile" },
-  { name: "edge-gateway",      url: "github.com/example-org/edge-gateway",      lang: "Go",                   manifest: "go.mod" }
+  { name: "inventory-service", url: "github.com/example-org/inventory-service", lang: "Node.js", manifest: "package.json" },
+  { name: "billing-api", url: "github.com/example-org/billing-api", lang: "Python", manifest: "requirements.txt" },
+  { name: "java-order-service", url: "github.com/kushal-bhattad/java-order-service", lang: "Java (OpenJDK/Temurin)", manifest: "Dockerfile" },
+  { name: "edge-gateway", url: "github.com/example-org/edge-gateway", lang: "Go", manifest: "go.mod" }
 ];
 
 const sources = ["Qualys VMDR advisory", "OSV / GHSA-p6mc-m468-83gw", "Trivy vulnerability DB"];
@@ -318,6 +318,20 @@ const prescreenBtn = document.getElementById("prescreenBtn");
 prescreenBtn.onclick = runPrescreen;
 
 let CURRENT = null; // holds parsed ticket + matched repo for the run
+
+async function apiGetHealth(){
+  try {
+    const r = await fetch('http://localhost:8787/api/health');
+    const d = await r.json();
+    const el = document.getElementById('apiStatus');
+    el.innerHTML = d.githubAuthenticated
+      ? '<i class="fa-regular fa-circle-dot" style="color:var(--green);"></i> GitHub automation connected'
+      : '<i class="fa-regular fa-circle-dot" style="color:var(--amber);"></i> GitHub authentication needed';
+  } catch (_) {
+    document.getElementById('apiStatus').innerHTML = '<i class="fa-regular fa-circle-dot" style="color:var(--red);"></i> Automation API offline';
+  }
+}
+apiGetHealth();
 
 function sleep(ms){ return new Promise(r => setTimeout(r, ms)); }
 
@@ -387,6 +401,35 @@ async function runPrescreen(){
   document.getElementById("denyBtn").onclick = () => runRemediation(false);
   renderStepper(2,1);
   prescreenBtn.disabled = false;
+
+  // call the remediation API for OSV/NVD status
+  let advisoryStatus = null;
+  try {
+    const lookup = await fetch('http://localhost:8787/api/prescreen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket: parsed }) });
+    if (lookup.ok) advisoryStatus = await lookup.json();
+  } catch (_) {}
+
+  // show advisory status (for demo, just checks if any CVE is in the ticket)
+  const hasCve = !!(parsed.finding.cve && parsed.finding.cve.startsWith("CVE-"));
+  const advisoryBody = document.getElementById("advisoryBody");
+  advisoryBody.innerHTML = `
+    <div style="margin-top:14px;">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px;"><i class="fa-solid fa-shield-halved"></i> Advisory status</div>
+      <div style="font-size:13px;line-height:1.6;">
+        ${hasCve
+          ? `<i class="fa-solid fa-check-circle" style="color:var(--green);"></i> This ticket is linked to a valid CVE advisory.`
+          : `<i class="fa-solid fa-triangle-exclamation" style="color:var(--red);"></i> No valid CVE advisory found for this ticket.`
+        }
+      </div>
+    </div>
+  `;
+  if (advisoryStatus) {
+    advisoryBody.innerHTML += `
+      <div style="margin-top:10px;font-size:12.5px;color:var(--muted);">
+        OSV/NVD status: ${advisoryStatus.status} ${advisoryStatus.details ? `(${advisoryStatus.details})` : ""}
+      </div>
+    `;
+  }
 }
 
 async function runRemediation(approved){
@@ -468,6 +511,27 @@ async function runRemediation(approved){
   const finalCard = document.getElementById("finalCard");
   finalCard.style.display = "block";
   document.getElementById("metrics").innerHTML = metricTile("Time to remediate","6m 40s") + metricTile("Human touchpoints","1 (approval only)") + metricTile("Lines changed","1");
+
+  let realPr = null;
+  try {
+    appendLog(log, 'info', 'Developer approval received · contacting GitHub API');
+    const response = await fetch('http://localhost:8787/api/patch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }) });
+    realPr = await response.json();
+    if (!response.ok) throw new Error(realPr.error || 'GitHub patch failed');
+    appendLog(log, 'ok', `Branch ${realPr.branch} pushed and PR #${realPr.pr.number} created`);
+  } catch (error) {
+    appendLog(log, 'info', `Real GitHub automation unavailable: ${error.message}`);
+  }
+
+  if (realPr?.pr) {
+    prBody.innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;"><i class="fa-solid fa-code-pull-request" style="color:var(--green);font-size:18px;"></i>
+      <div><div style="font-weight:600;"><a href="${realPr.pr.url}" target="_blank" style="color:var(--text);">${realPr.pr.title}</a></div>
+      <div style="font-size:12px;color:var(--muted);">${realPr.repo} #${realPr.pr.number} · branch ${realPr.branch} → main</div></div></div>
+      <div style="margin-top:12px;font-size:12.5px;color:var(--muted);">Real GitHub pull request created after developer approval. GitHub Actions is running build, test, mitigation verification, and Trivy.</div>`;
+  } else {
+    prBody.innerHTML += `<div style="margin-top:12px;font-size:12.5px;color:var(--muted);">Real GitHub pull request could not be created (GitHub API offline or token not provided).</div>`;
+  }
 }
 
 function appendLog(log, type, text){

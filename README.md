@@ -20,3 +20,23 @@ This is a UI-only simulation: all "clone / patch / PR / CI" steps shown are anim
 client-side and do not call any real GitHub, Qualys, ServiceNow, or CI systems. See
 the companion `order-service` (or `inventory-service` / `billing-api`) repo for the
 real git history (vulnerable baseline + patched branch) this demo's PR step narrates.
+
+## Run the prototype
+
+From this repository:
+
+```bash
+npm start
+```
+
+The static UI is at `index.html`. Serve it with any static server and start the API on port `8787`.
+For example:
+
+```bash
+python3 -m http.server 4173
+npm start
+```
+
+Open `http://localhost:4173/index.html`. The API uses `GITHUB_TOKEN`, `AUTOPATCH_GITHUB_TOKEN`, or GitHub CLI (`gh auth login`) to create branches and pull requests in `kushal-bhattad/java-order-service` after the UI approval gate.
+
+OSV and NVD checks are live HTTP lookups. Qualys, ServiceNow, and Aqua stages remain simulated demo integrations. `CVE-2026-114938` is explicitly unverified/demo-only unless it appears in an authoritative source.
