@@ -126,6 +126,12 @@
       <p style="font-size:13px;">Ticket routed back to AppSec queue for manual review. No changes were made to <code id="denyRepoName"></code>.</p>
     </div>
 
+    <div class="card" id="manualReviewResult" style="display:none;background:#1a1012;border-color:#4a2028;">
+      <h3 class="sec" style="color:var(--red);"><i class="fa-solid fa-road-barrier"></i> No solution available — manual review required</h3>
+      <p style="font-size:13px;line-height:1.7;color:var(--muted);">No vendor-supported package, compatible image, or verified remediation was found. The ticket will remain open and be routed to AppSec and the owning team. No branch or pull request was created.</p>
+      <div id="manualReviewBody" style="font-size:12.5px;color:var(--muted);"></div>
+    </div>
+
     <div class="card" id="pipelineCard" style="display:none;">
       <h3 class="sec"><i class="fa-solid fa-terminal"></i> 4–6 · Remediate, deploy &amp; verify (agent log)</h3>
       <div id="log" style="background:#070a10;border:1px solid var(--border);border-radius:10px;padding:14px;font-family:var(--mono);font-size:12px;line-height:1.8;height:260px;overflow-y:auto;"></div>
@@ -361,7 +367,7 @@ async function runPrescreen(){
   document.getElementById("pipelineCard").style.display = "none";
   document.getElementById("prCard").style.display = "none";
   document.getElementById("denyResult").style.display = "none";
-  document.getElementById("finalCard").style.display = "none";
+  document.getElementById("manualReviewResult").style.display = "none";
 
   const hint = (parsed.cmdb_ci && parsed.cmdb_ci.name) || (parsed.finding && parsed.finding.asset && parsed.finding.asset.repo_hint) || "";
   const repo = REPO_REGISTRY.find(r => r.name === hint) || null;
@@ -446,6 +452,11 @@ async function runPrescreen(){
         <p style="font-size:12.5px;color:var(--muted);line-height:1.6;margin-bottom:0;">Qualys, OSV, NVD, and Artifactory review found no vendor-supported patch package or compatible image. The pipeline will not create a branch or pull request. Escalate to AppSec and the owning team for manual review.</p>
       </div>`;
     document.getElementById("gateCard").style.display = "none";
+    document.getElementById("manualReviewResult").style.display = "block";
+    document.getElementById("manualReviewBody").innerHTML = `
+      <div><i class="fa-solid fa-magnifying-glass" style="color:var(--amber);"></i> Qualys/OSV/NVD/Artifactory search completed</div>
+      <div style="margin-top:6px;"><i class="fa-solid fa-circle-xmark" style="color:var(--red);"></i> No safe fix or compatible image found</div>
+      <div style="margin-top:6px;"><i class="fa-solid fa-user-shield" style="color:var(--amber);"></i> Ticket ${parsed.ticket.number} routed to AppSec manual review</div>`;
     renderStepper(2,1);
     prescreenBtn.disabled = false;
     return;
