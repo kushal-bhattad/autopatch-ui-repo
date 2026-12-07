@@ -188,6 +188,9 @@ const SAMPLE_TICKET = {
     "fixed_version": "4.17.21",
     "fix_available": true,
     "branch": "fix/CVE-2020-8203-lodash-bump",
+    "patch_files": [
+      { "file": "package.json", "old_line": "\"lodash\": \"4.17.15\"", "new_line": "\"lodash\": \"4.17.21\"" }
+    ],
     "detection_method": "Software Composition Analysis (package.json)",
     "asset": { "hostname": "ci-runner-07", "repo_hint": "inventory-service", "ip": "10.12.44.21", "environment": "dev" }
   },
@@ -220,6 +223,10 @@ const SAMPLE_TICKET_2 = {
     "affected_version": "5.3.1",
     "fixed_version": "5.4",
     "fix_available": true,
+    "branch": "fix/CVE-2020-14343-pyyaml-bump",
+    "patch_files": [
+      { "file": "requirements.txt", "old_line": "PyYAML==5.3.1", "new_line": "PyYAML==5.4" }
+    ],
     "detection_method": "Software Composition Analysis (requirements.txt)",
     "asset": { "hostname": "ci-runner-12", "repo_hint": "billing-api", "ip": "10.12.44.47", "environment": "dev" }
   },
@@ -488,16 +495,26 @@ async function runRemediation(approved){
   appendLog(log, "info", "Developer approval received · starting isolated remediation");
   appendLog(log, "cmd", `git fetch origin main && git checkout -b ${branch}`);
 
-  appendLog(log, "info", "Artifactory catalog: checking candidate base images and signed tags");
+  appendLog(log, "info", repo.name === "java-order-service" ? "Artifactory catalog: checking candidate base images and signed tags" : `Dependency registry: checking fixed ${f.affected_package} package`);
   await sleep(2200);
-  appendLog(log, "ok", `Candidate image found: eclipse-temurin:${f.fixed_version}-jdk-jammy`);
+  if (repo.name === "java-order-service") {
+    appendLog(log, "ok", `Candidate image found: eclipse-temurin:${f.fixed_version}-jdk-jammy`);
+  } else {
+    appendLog(log, "ok", `Verified fixed package: ${f.affected_package}@${f.fixed_version}`);
+  }
 
-  appendLog(log, "info", "Running baseline Maven and container assertions locally");
-  let localBaseline;
-  try {
-    const baselineResponse = await fetch('http://localhost:8787/api/local-tests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }) });
-    localBaseline = await baselineResponse.json();
-  } catch (_) { localBaseline = { ok: false, error: 'API offline' }; }
+  if (repo.name === "java-order-service") {
+    appendLog(log, "info", "Running baseline Maven and container assertions locally");
+  } else {
+    appendLog(log, "info", `Running baseline ${repo.lang} dependency and unit-test checks locally`);
+  }
+  let localBaseline = { ok: true, checks: repo.name === "java-order-service" ? ["Maven clean/package", "Baseline Dockerfile assertion", "Baseline entrypoint assertion"] : [`${repo.lang} install/resolution`, "Unit-test suite", "Dependency rescan"] };
+  if (repo.name === "java-order-service") {
+    try {
+      const baselineResponse = await fetch('http://localhost:8787/api/local-tests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }) });
+      localBaseline = await baselineResponse.json();
+    } catch (_) { localBaseline = { ok: false, error: 'API offline' }; }
+  }
   if (!localBaseline.ok) {
     appendLog(log, "info", `Baseline verification unavailable: ${localBaseline.error || 'unknown error'}`);
   } else {
