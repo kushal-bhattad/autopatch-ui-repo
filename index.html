@@ -394,16 +394,50 @@ async function runPrescreen(){
   `;
   const patchFiles = getPatchFiles(f, repo);
   const diffBody = document.getElementById("diffBody");
+  const gateCard = document.getElementById("gateCard");
   diffBody.innerHTML = `
-    <div style="margin-top:14px;">
-      <div style="font-size:12px;color:var(--muted);margin-bottom:6px;"><i class="fa-solid fa-wand-magic-sparkles"></i> Proposed automated fix — config/version change (no application logic touched)</div>
-      ${patchFiles.map(pf => `
-      <pre style="background:#070a10;border:1px solid var(--border);border-radius:10px;padding:12px;font-family:var(--mono);font-size:12px;overflow-x:auto;margin-bottom:10px;"><span style="color:#8b93a7;">--- a/${pf.file}
-+++ b/${pf.file}</span>
+    <div class="card" style="margin-top:14px;background:#0d1519;border-color:#1f3c45;">
+      <div style="font-size:12.5px;"><i class="fa-solid fa-spinner fa-spin" style="color:#65c7df;"></i> Checking JFrog repositories for an upgraded artifact…</div>
+      <div style="font-size:11.5px;color:var(--muted);margin-top:7px;">Repository discovery → compatible version → artifact path → digest validation</div>
+    </div>`;
+  gateCard.style.display = "none";
+
+  let stagedJfrogKey = null;
+  if (repo.name === "inventory-service") stagedJfrogKey = "lodash";
+  if (repo.name === "billing-api") stagedJfrogKey = "PyYAML";
+  if (repo.name === "java-order-service") stagedJfrogKey = "eclipse-temurin";
+
+  try {
+    await sleep(1800);
+    const jfrogResponse = await fetch(`http://localhost:8787/api/jfrog/catalog?package=${encodeURIComponent(stagedJfrogKey)}`);
+    if (!jfrogResponse.ok) throw new Error("JFrog catalog unavailable");
+    const jfrog = await jfrogResponse.json();
+    const pkg = jfrog.package;
+
+    diffBody.innerHTML = `
+      <div class="card" style="margin-top:14px;background:#0d1519;border-color:#1f6e82;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;">
+          <strong style="font-size:12.5px;"><i class="fa-solid fa-circle-check" style="color:var(--green);"></i> Upgraded JFrog artifact found</strong>
+          <span class="badge" style="border-color:#1f6e82;color:#65c7df;">${pkg.format} · ${pkg.repository}</span>
+        </div>
+        <div style="font-size:12.5px;line-height:1.8;color:var(--muted);">
+          <div><b style="color:var(--text);">Resolved package</b> · ${pkg.name}@${pkg.fixed}</div>
+          <div><b style="color:var(--text);">Artifact path</b> · <code>${pkg.path}</code></div>
+          <div><b style="color:var(--text);">Evidence</b> · <code>${pkg.sha256}</code></div>
+        </div>
+      </div>
+      <div style="margin-top:14px;">
+        <div style="font-size:12px;color:var(--muted);margin-bottom:6px;"><i class="fa-solid fa-wand-magic-sparkles"></i> Proposed automated fix</div>
+        ${patchFiles.map(pf => `
+        <pre style="background:#070a10;border:1px solid var(--border);border-radius:10px;padding:12px;font-family:var(--mono);font-size:12px;overflow-x:auto;margin-bottom:10px;"><span style="color:#8b93a7;">--- a/${pf.file}\n+++ b/${pf.file}</span>
 <span style="color:#ef5a6f;">-${pf.old_line}</span>
 <span style="color:#39c97a;">+${pf.new_line}</span></pre>`).join("")}
-    </div>
-  `;
+      </div>`;
+    gateCard.style.display = "block";
+  } catch (_) {
+    diffBody.innerHTML = `<div class="card" style="margin-top:14px;border-color:#7a4930;background:#1a1510;"><strong style="color:var(--amber);">Upgraded artifact not found in JFrog</strong><div style="font-size:12.5px;color:var(--muted);margin-top:6px;">No safe patch will be applied. Route to manual review.</div></div>`;
+  }
+
   document.getElementById("approveBtn").onclick = () => runRemediation(true);
   document.getElementById("denyBtn").onclick = () => runRemediation(false);
   renderStepper(2,1);
@@ -436,39 +470,6 @@ async function runPrescreen(){
         OSV/NVD status: ${advisoryStatus.status} ${advisoryStatus.details ? `(${advisoryStatus.details})` : ""}
       </div>
     `;
-  }
-
-  let jfrogKey = null;
-  if (repo.name === "inventory-service") jfrogKey = "lodash";
-  if (repo.name === "billing-api") jfrogKey = "PyYAML";
-  if (repo.name === "java-order-service") jfrogKey = "eclipse-temurin";
-
-  if (jfrogKey) {
-    try {
-      const jfrogResponse = await fetch(`http://localhost:8787/api/jfrog/catalog?package=${encodeURIComponent(jfrogKey)}`);
-      if (jfrogResponse.ok) {
-        const jfrog = await jfrogResponse.json();
-        const pkg = jfrog.package;
-        findingBody.innerHTML += `
-          <div class="card" style="margin-top:14px;background:#0d1519;border-color:#1f3c45;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;">
-              <strong style="font-size:12.5px;"><i class="fa-solid fa-box-open" style="color:#4fc3f7;"></i> JFrog package resolution</strong>
-              <span class="badge" style="border-color:#1f6e82;color:#65c7df;">JFrog resolved artifact</span>
-            </div>
-            <div style="font-size:12.5px;line-height:1.8;color:var(--muted);">
-              <div><b style="color:var(--text);">Platform</b> · <a href="${jfrog.platform}" target="_blank" style="color:#65c7df;">${jfrog.platform}</a></div>
-              <div><b style="color:var(--text);">Repository</b> · ${pkg.repository}</div>
-              <div><b style="color:var(--text);">Format / package</b> · ${pkg.format} · ${pkg.name}</div>
-              <div><b style="color:var(--text);">Installed</b> · <span style="color:var(--red);">${pkg.vulnerable}</span></div>
-              <div><b style="color:var(--text);">Resolved fixed artifact</b> · <span style="color:var(--green);">${pkg.fixed}</span></div>
-              <div><b style="color:var(--text);">Artifact path</b> · <code>${pkg.path}</code></div>
-              <div><b style="color:var(--text);">Artifact evidence</b> · <code>${pkg.sha256}</code></div>
-            </div>
-          </div>`;
-      }
-    } catch (_) {
-      findingBody.innerHTML += `<div style="margin-top:10px;font-size:12.5px;color:var(--amber);">JFrog catalog unavailable; package resolution is pending MCP authentication.</div>`;
-    }
   }
 }
 
