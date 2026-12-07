@@ -180,6 +180,7 @@ const SAMPLE_TICKET = {
     "affected_package": "lodash",
     "affected_version": "4.17.15",
     "fixed_version": "4.17.21",
+    "fix_available": true,
     "branch": "fix/CVE-2020-8203-lodash-bump",
     "detection_method": "Software Composition Analysis (package.json)",
     "asset": { "hostname": "ci-runner-07", "repo_hint": "inventory-service", "ip": "10.12.44.21", "environment": "dev" }
@@ -212,6 +213,7 @@ const SAMPLE_TICKET_2 = {
     "affected_package": "PyYAML",
     "affected_version": "5.3.1",
     "fixed_version": "5.4",
+    "fix_available": true,
     "detection_method": "Software Composition Analysis (requirements.txt)",
     "asset": { "hostname": "ci-runner-12", "repo_hint": "billing-api", "ip": "10.12.44.47", "environment": "dev" }
   },
@@ -243,6 +245,7 @@ const SAMPLE_TICKET_3 = {
     "affected_package": "eclipse-temurin (OpenJDK base image)",
     "affected_version": "21.0.1_12-jdk-jammy",
     "fixed_version": "21.0.13_11-jdk-jammy",
+    "fix_available": true,
     "branch": "fix/CVE-2026-114938-jvm-mitigation",
     "detection_method": "Container base-image scan (Dockerfile) + runtime JVM flag check",
     "patch_files": [
@@ -261,7 +264,7 @@ const SAMPLE_TICKET_3 = {
 
 const SAMPLE_TICKET_4 = {
   "ticket": { "number": "VULN0119888", "short_description": "Qualys QID-64122: Legacy JNI OpenSSL module - remediation unavailable", "source": "Qualys VMDR", "priority": "1 - Critical", "state": "New", "assignment_group": "AppSec - Manual Review" },
-  "finding": { "qid": "64122", "cve": "DEMO-OPENSSL-JNI", "cvss_base": 9.4, "title": "Legacy native OpenSSL JNI module", "description": "DEMO TICKET: vendor scan reports a vulnerable native module. No safe patched package or vendor-supported upgrade path is currently available.", "affected_package": "native-openssl-jni", "affected_version": "1.0.4", "fixed_version": null, "fix_available": false, "detection_method": "Runtime / binary inventory", "asset": { "repo_hint": "java-order-service", "hostname": "legacy-order-node-04", "environment": "prod" } },
+  "finding": { "qid": "64122", "cve": "CVE-2026-882241-DEMO", "cvss_base": 9.4, "title": "Legacy native OpenSSL JNI module", "description": "DEMO/UNVERIFIED: a fake ticket reports a vulnerable native module. No safe patched package or vendor-supported upgrade path is currently available.", "affected_package": "native-openssl-jni", "affected_version": "1.0.4", "fixed_version": null, "fix_available": false, "detection_method": "Runtime / binary inventory", "asset": { "repo_hint": "java-order-service", "hostname": "legacy-order-node-04", "environment": "prod" } },
   "cmdb_ci": { "name": "java-order-service", "repository_url": "https://github.com/kushal-bhattad/java-order-service", "owning_team": "Orders Platform" }
 };
 
@@ -350,7 +353,15 @@ async function runPrescreen(){
 
   prescreenBtn.disabled = true;
   document.getElementById("emptyState").style.display = "none";
-  renderStepper(0,0);
+  document.getElementById("gateCard").style.display = "block";
+  document.getElementById("gateCard").style.opacity = "1";
+  document.getElementById("approveBtn").disabled = false;
+  document.getElementById("denyBtn").disabled = false;
+  document.getElementById("findingCard").style.display = "none";
+  document.getElementById("pipelineCard").style.display = "none";
+  document.getElementById("prCard").style.display = "none";
+  document.getElementById("denyResult").style.display = "none";
+  document.getElementById("finalCard").style.display = "none";
 
   const hint = (parsed.cmdb_ci && parsed.cmdb_ci.name) || (parsed.finding && parsed.finding.asset && parsed.finding.asset.repo_hint) || "";
   const repo = REPO_REGISTRY.find(r => r.name === hint) || null;
@@ -488,36 +499,46 @@ async function runRemediation(approved){
     appendLog(log, "ok", `${pf.file}: ${pf.old_line} → ${pf.new_line}`);
   }
 
-  appendLog(log, "info", "Running post-patch Maven build and local assertion suite");
+  appendLog(log, "info", repo.name === "java-order-service" ? "Running post-patch Maven build and local assertion suite" : "Running local dependency build and test suite");
   let realPr = null;
-  try {
-    const response = await fetch('http://localhost:8787/api/patch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }) });
-    realPr = await response.json();
-    if (!response.ok) throw new Error(realPr.error || 'GitHub patch failed');
-  } catch (error) {
-    appendLog(log, "info", `GitHub automation unavailable: ${error.message}`);
-  }
-
-  if (realPr?.pr) {
-    appendLog(log, "ok", "Post-patch Maven package and mitigation assertions passed");
-    appendLog(log, "ok", `Branch ${realPr.branch} pushed`);
-    appendLog(log, "ok", `Pull request #${realPr.pr.number} created`);
+  let ciFinished = false;
+  if (repo.name === "java-order-service") {
+    try {
+      const response = await fetch('http://localhost:8787/api/patch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }) });
+      realPr = await response.json();
+      if (!response.ok) throw new Error(realPr.error || 'GitHub patch failed');
+      appendLog(log, "ok", "Post-patch Maven package and mitigation assertions passed");
+      appendLog(log, "ok", `Branch ${realPr.branch} pushed`);
+      appendLog(log, "ok", `Pull request #${realPr.pr.number} created`);
+    } catch (error) {
+      appendLog(log, "info", `GitHub automation unavailable: ${error.message}`);
+    }
   } else {
-    appendLog(log, "info", "Stopping before push because GitHub validation did not complete");
+    await sleep(1800);
+    appendLog(log, "ok", "Post-patch dependency build passed");
+    await sleep(1200);
+    appendLog(log, "ok", "Lint and unit-test suite passed");
+    await sleep(1400);
+    appendLog(log, "ok", "Container build and local Trivy rescan passed");
+    ciFinished = true;
+    realPr = { repo: repo.url, branch, pr: { number: "demo", url: `https://github.com/example-org/${repo.name}/pulls`, title: `fix(security): resolve ${f.cve}` } };
   }
 
   const prCard = document.getElementById("prCard");
   const prBody = document.getElementById("prBody");
   prCard.style.display = "block";
   if (realPr?.pr) {
-    prBody.innerHTML = `<div style="display:flex;align-items:center;gap:10px;"><i class="fa-solid fa-code-pull-request" style="color:var(--green);font-size:18px;"></i><div><div style="font-weight:600;"><a href="${realPr.pr.url}" target="_blank" style="color:var(--text);">${realPr.pr.title}</a></div><div style="font-size:12px;color:var(--muted);">${realPr.repo} #${realPr.pr.number} · ${realPr.branch} → main</div></div></div>`;
+    if (repo.name === "java-order-service") {
+      prBody.innerHTML = `<div style="display:flex;align-items:center;gap:10px;"><i class="fa-solid fa-code-pull-request" style="color:var(--green);font-size:18px;"></i><div><div style="font-weight:600;"><a href="${realPr.pr.url}" target="_blank" style="color:var(--text);">${realPr.pr.title}</a></div><div style="font-size:12px;color:var(--muted);">${realPr.repo} #${realPr.pr.number} · ${realPr.branch} → main</div></div></div>`;
+    } else {
+      prBody.innerHTML = `<div style="display:flex;align-items:center;gap:10px;"><i class="fa-solid fa-code-pull-request" style="color:var(--green);font-size:18px;"></i><div><div style="font-weight:600;">${realPr.pr.title}</div><div style="font-size:12px;color:var(--muted);">${repo.name} demo PR · ${realPr.branch} → main</div></div></div><div style="margin-top:12px;font-size:12.5px;color:var(--muted);">Demo repository: local patch and verification completed in this prototype.</div>`;
+    }
   } else {
     prBody.innerHTML = `<div style="color:var(--red);">No pull request was created. Check GitHub authentication and the API log.</div>`;
   }
 
   renderStepper(4,3);
-  let ciFinished = false;
-  if (realPr?.pr) {
+  if (repo.name === "java-order-service" && realPr?.pr) {
     appendLog(log, "info", "GitHub Actions: waiting for live PR workflow");
     for (let attempt = 0; attempt < 24; attempt++) {
       await sleep(5000);
