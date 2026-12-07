@@ -180,6 +180,9 @@ const SAMPLE_TICKET = {
     "affected_version": "4.17.15",
     "fixed_version": "4.17.21",
     "branch": "fix/CVE-2020-8203-lodash-bump",
+    "patch_files": [
+      { "file": "package.json", "old_line": "\"lodash\": \"4.17.15\"", "new_line": "\"lodash\": \"4.17.21\"" }
+    ],
     "detection_method": "Software Composition Analysis (package.json)",
     "asset": { "hostname": "ci-runner-07", "repo_hint": "inventory-service", "ip": "10.12.44.21", "environment": "dev" }
   },
@@ -211,6 +214,10 @@ const SAMPLE_TICKET_2 = {
     "affected_package": "PyYAML",
     "affected_version": "5.3.1",
     "fixed_version": "5.4",
+    "branch": "fix/CVE-2020-14343-pyyaml-bump",
+    "patch_files": [
+      { "file": "requirements.txt", "old_line": "PyYAML==5.3.1", "new_line": "PyYAML==5.4" }
+    ],
     "detection_method": "Software Composition Analysis (requirements.txt)",
     "asset": { "hostname": "ci-runner-12", "repo_hint": "billing-api", "ip": "10.12.44.47", "environment": "dev" }
   },
