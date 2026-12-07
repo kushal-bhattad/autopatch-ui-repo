@@ -507,64 +507,53 @@ async function runRemediation(approved){
   appendLog(log, "ok", `Pull request live: ${realPr.pr.url}`);
 
   renderStepper(4,3);
-  const ciSteps = repo.name === "java-order-service"
-    ? [
-        "Initialize CI runner and container registry",
-        "Checkout branch & restore Maven/Docker cache",
-        "Compile Java 21 sources",
-        "Run unit and package verification tests",
-        "Run static lint and dependency checks",
-        "Build and verify order-service container image",
-        "Authenticate with GitHub Container Registry",
-        "Push order-service image to registry",
-        `Trivy rescan image for ${f.cve}`,
-        "Deploy patched image to demo/QA environment"
-      ]
-    : repo.name === "billing-api"
-      ? [
-          "Initialize CI runner and container registry",
-          "Checkout branch & restore Python/pip cache",
-          "Install dependencies from requirements.txt",
-          "Run PyYAML compatibility unit tests",
-          "Run YAML security and lint checks",
-          "Build application artifact",
-          "Authenticate with GitHub Container Registry",
-          "Push billing-api image to registry",
-          `Trivy rescan image for ${f.cve}`,
-          "Deploy patched image to demo/QA environment"
-        ]
-      : [
-          "Initialize CI runner and container registry",
-          "Checkout branch & restore npm/Docker cache",
-          "Run npm install and dependency validation",
-          "Run lodash unit-test suite",
-          "Run lint and integration checks",
-          "Build inventory-service application artifact",
-          "Authenticate with GitHub Container Registry",
-          "Push inventory-service image to registry",
-          `Trivy rescan image for ${f.cve}`,
-          "Deploy patched image to demo/QA environment"
-        ];
+  const ciSteps = [];
 
   let ciFinished = false;
-  for (let i = 0; i < ciSteps.length; i++) {
-    appendLog(log, "cmd", `CI [${i+1}/${ciSteps.length}] » ${ciSteps[i]}`);
-    await sleep(18000);
-    appendLog(log, "ok", `passed · ${((i+1)*18)}s stage time`);
-  }
+  appendLog(log, "info", "Polling live GitHub Actions job and step status");
+  const reportedSteps = new Set();
 
-  appendLog(log, "info", "Polling live GitHub Actions check status");
-  for (let attempt = 0; attempt < 12; attempt++) {
-    await sleep(3000);
+  for (let attempt = 0; attempt < 120; attempt++) {
+    await sleep(2000);
     try {
       const parts = realPr.repo.split('/');
       const statusResponse = await fetch(`http://localhost:8787/api/pr-status/${parts[1]}/${realPr.pr.number}`);
       const status = await statusResponse.json();
-      const completed = status.checks || [];
-      const allComplete = completed.length > 0 && completed.every(c => c.status === 'completed');
-      ciFinished = allComplete && completed.every(c => c.conclusion === 'success');
-      appendLog(log, "cmd", `GitHub Actions: ${completed.length ? completed.map(c => c.status).join(', ') : 'pending'}`);
-      if (allComplete) break;
+
+      if (!status.jobs || status.jobs.length === 0) {
+        appendLog(log, "cmd", "GitHub Actions: workflow queued or starting");
+        continue;
+      }
+
+      for (const job of status.jobs) {
+        for (const step of job.steps || []) {
+          const key = `${job.id}:${step.number}:${step.status}:${step.conclusion || ""}`;
+          if (reportedSteps.has(key)) continue;
+
+          const duration = liveStepDuration(step);
+          if (step.status === "completed") {
+            appendLog(log, step.conclusion === "success" || step.conclusion === "skipped" ? "ok" : "info", `CI/${job.name} » ${step.name}${duration ? ` · ${duration}` : ""}${step.conclusion ? ` · ${step.conclusion}` : ""}`);
+          } else if (step.status === "in_progress") {
+            appendLog(log, "cmd", `CI/${job.name} » ${step.name} · running`);
+          }
+          reportedSteps.add(key);
+        }
+
+        if (job.status === "completed" && job.conclusion && !reportedSteps.has(`job:${job.id}:${job.conclusion}`)) {
+          appendLog(log, job.conclusion === "success" ? "ok" : "info", `Job ${job.name} · ${job.conclusion}${job.started_at && job.completed_at ? ` · ${liveJobDuration(job)}` : ""}`);
+          reportedSteps.add(`job:${job.id}:${job.conclusion}`);
+        }
+      }
+
+      ciFinished = status.combinedStatus === "success";
+      if (status.combinedStatus === "failure") {
+        appendLog(log, "info", "GitHub Actions workflow completed with failures");
+        break;
+      }
+      if (ciFinished) {
+        appendLog(log, "ok", "All live GitHub Actions jobs completed successfully");
+        break;
+      }
     } catch (_) {
       appendLog(log, "info", "GitHub Actions status retrying");
     }
@@ -611,6 +600,20 @@ function getBranch(f){
 
 function escapeForSed(s){
   return String(s).replace(/[\/&]/g, "\\$&");
+}
+
+function liveStepDuration(step){
+  if(!step.started_at) return "";
+  const start = new Date(step.started_at).getTime();
+  const end = step.completed_at ? new Date(step.completed_at).getTime() : Date.now();
+  const seconds = Math.max(0, Math.round((end-start)/1000));
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds/60)}m ${seconds%60}s`;
+}
+
+function liveJobDuration(job){
+  if(!job.started_at || !job.completed_at) return "";
+  const seconds = Math.max(0, Math.round((new Date(job.completed_at)-new Date(job.started_at))/1000));
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds/60)}m ${seconds%60}s`;
 }
 </script>
 </body>

@@ -194,10 +194,50 @@ async function handler(req, res) {
       const repo = parts[2];
       const number = parts[3];
       const pr = await github(`/repos/${OWNER}/${repo}/pulls/${number}`);
+
+      const runsResponse = await github(`/repos/${OWNER}/${repo}/actions/runs?head_sha=${encodeURIComponent(pr.head.sha)}&per_page=20`);
+      const runs = (runsResponse.workflow_runs || []).filter(run => run.event === 'pull_request');
+
+      const jobs = [];
+      for (const run of runs) {
+        const jobResponse = await github(`/repos/${OWNER}/${repo}/actions/runs/${run.id}/jobs?per_page=100`);
+        jobs.push(...(jobResponse.jobs || []).map(job => ({
+          run_id: run.id,
+          run_name: run.name,
+          run_status: run.status,
+          run_conclusion: run.conclusion,
+          id: job.id,
+          name: job.name,
+          status: job.status,
+          conclusion: job.conclusion,
+          started_at: job.started_at,
+          completed_at: job.completed_at,
+          steps: (job.steps || []).map(step => ({
+            name: step.name,
+            status: step.status,
+            conclusion: step.conclusion,
+            number: step.number,
+            started_at: step.started_at,
+            completed_at: step.completed_at
+          }))
+        })));
+      }
+
       let checks = [];
       if (pr.head?.sha) checks = await github(`/repos/${OWNER}/${repo}/commits/${pr.head.sha}/check-runs`, { headers: { Accept: 'application/vnd.github+json' } }).then(r => r.check_runs || []);
-      const combined = checks.length ? await github(`/repos/${OWNER}/${repo}/commits/${pr.head.sha}/status`) : null;
-      return json(res, 200, { repo, pr: { state: pr.state, merged: pr.merged, draft: pr.draft, html_url: pr.html_url }, checks, combinedStatus: combined?.state || 'pending' });
+
+      const activeRuns = runs.filter(run => run.status !== 'completed');
+      const failedRuns = runs.filter(run => run.conclusion && run.conclusion !== 'success' && run.conclusion !== 'neutral' && run.conclusion !== 'skipped');
+      const completedRuns = runs.length > 0 && runs.every(run => run.status === 'completed');
+
+      return json(res, 200, {
+        repo,
+        pr: { state: pr.state, merged: pr.merged, draft: pr.draft, html_url: pr.html_url, head_sha: pr.head.sha },
+        runs,
+        jobs,
+        checks,
+        combinedStatus: failedRuns.length ? 'failure' : activeRuns.length ? 'pending' : completedRuns ? 'success' : 'pending'
+      });
     } catch (error) { return json(res, 400, { error: error.message }); }
   }
 
