@@ -437,6 +437,39 @@ async function runPrescreen(){
       </div>
     `;
   }
+
+  let jfrogKey = null;
+  if (repo.name === "inventory-service") jfrogKey = "lodash";
+  if (repo.name === "billing-api") jfrogKey = "PyYAML";
+  if (repo.name === "java-order-service") jfrogKey = "eclipse-temurin";
+
+  if (jfrogKey) {
+    try {
+      const jfrogResponse = await fetch(`http://localhost:8787/api/jfrog/catalog?package=${encodeURIComponent(jfrogKey)}`);
+      if (jfrogResponse.ok) {
+        const jfrog = await jfrogResponse.json();
+        const pkg = jfrog.package;
+        findingBody.innerHTML += `
+          <div class="card" style="margin-top:14px;background:#0d1519;border-color:#1f3c45;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;">
+              <strong style="font-size:12.5px;"><i class="fa-solid fa-box-open" style="color:#4fc3f7;"></i> JFrog package resolution</strong>
+              <span class="badge" style="border-color:#1f6e82;color:#65c7df;">DEMO CATALOG · MCP-ready</span>
+            </div>
+            <div style="font-size:12.5px;line-height:1.8;color:var(--muted);">
+              <div><b style="color:var(--text);">Platform</b> · <a href="${jfrog.platform}" target="_blank" style="color:#65c7df;">${jfrog.platform}</a></div>
+              <div><b style="color:var(--text);">Repository</b> · ${pkg.repository}</div>
+              <div><b style="color:var(--text);">Format / package</b> · ${pkg.format} · ${pkg.name}</div>
+              <div><b style="color:var(--text);">Installed</b> · <span style="color:var(--red);">${pkg.vulnerable}</span></div>
+              <div><b style="color:var(--text);">Resolved fixed artifact</b> · <span style="color:var(--green);">${pkg.fixed}</span></div>
+              <div><b style="color:var(--text);">Artifact path</b> · <code>${pkg.path}</code></div>
+              <div><b style="color:var(--text);">Demo digest</b> · <code>${pkg.sha256}</code></div>
+            </div>
+          </div>`;
+      }
+    } catch (_) {
+      findingBody.innerHTML += `<div style="margin-top:10px;font-size:12.5px;color:var(--amber);">JFrog catalog unavailable; package resolution is pending MCP authentication.</div>`;
+    }
+  }
 }
 
 async function runRemediation(approved){

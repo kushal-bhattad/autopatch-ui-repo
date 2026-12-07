@@ -79,7 +79,7 @@ async function handler(req, res) {
     if (!authenticated) {
       try { await ghToken(); authenticated = true; } catch (_) {}
     }
-    return json(res, 200, { ok: true, githubAuthenticated: authenticated, owner: OWNER });
+    return json(res, 200, { ok: true, githubAuthenticated: authenticated, owner: OWNER, jfrog: { platformUrl: 'https://trialyp5fgu.jfrog.io', mcpUrl: 'https://trialyp5fgu.jfrog.io/mcp', catalogMode: 'demo-catalog' } });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/prescreen') {
@@ -239,6 +239,17 @@ async function handler(req, res) {
         combinedStatus: failedRuns.length ? 'failure' : activeRuns.length ? 'pending' : completedRuns ? 'success' : 'pending'
       });
     } catch (error) { return json(res, 400, { error: error.message }); }
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/jfrog/catalog') {
+    try {
+      const catalog = JSON.parse(fs.readFileSync(path.join(__dirname, 'jfrog-package-catalog.json'), 'utf8'));
+      const packageName = url.searchParams.get('package');
+      if (packageName) {
+        return json(res, 200, { ...catalog, package: catalog.packages[packageName] || null });
+      }
+      return json(res, 200, catalog);
+    } catch (error) { return json(res, 500, { error: error.message }); }
   }
 
   json(res, 404, { error: 'Not found' });
