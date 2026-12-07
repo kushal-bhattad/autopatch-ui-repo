@@ -191,12 +191,13 @@ async function handler(req, res) {
   if (req.method === 'GET' && url.pathname.startsWith('/api/pr-status/')) {
     try {
       const parts = url.pathname.split('/').filter(Boolean);
-      const number = parts[2];
-      const pr = await github(`/repos/${OWNER}/java-order-service/pulls/${number}`);
+      const repo = parts[2];
+      const number = parts[3];
+      const pr = await github(`/repos/${OWNER}/${repo}/pulls/${number}`);
       let checks = [];
-      if (pr.head?.sha) checks = await github(`/repos/${OWNER}/java-order-service/commits/${pr.head.sha}/check-runs`, { headers: { Accept: 'application/vnd.github+json' } }).then(r => r.check_runs || []);
-      const combined = checks.length ? await github(`/repos/${OWNER}/java-order-service/commits/${pr.head.sha}/status`) : null;
-      return json(res, 200, { pr: { state: pr.state, merged: pr.merged, draft: pr.draft, html_url: pr.html_url }, checks, combinedStatus: combined?.state || 'pending' });
+      if (pr.head?.sha) checks = await github(`/repos/${OWNER}/${repo}/commits/${pr.head.sha}/check-runs`, { headers: { Accept: 'application/vnd.github+json' } }).then(r => r.check_runs || []);
+      const combined = checks.length ? await github(`/repos/${OWNER}/${repo}/commits/${pr.head.sha}/status`) : null;
+      return json(res, 200, { repo, pr: { state: pr.state, merged: pr.merged, draft: pr.draft, html_url: pr.html_url }, checks, combinedStatus: combined?.state || 'pending' });
     } catch (error) { return json(res, 400, { error: error.message }); }
   }
 
@@ -204,26 +205,42 @@ async function handler(req, res) {
 }
 
 async function ensureRepository(repo) {
+  let existing;
   try {
-    return await github(`/repos/${OWNER}/${repo}`);
+    existing = await github(`/repos/${OWNER}/${repo}`);
   } catch (_) {
-    const created = await github('/user/repos', {
+    existing = await github('/user/repos', {
       method: 'POST',
       body: JSON.stringify({ name: repo, private: false, auto_init: true, description: `AutoPatch demo target: ${repo}` })
     });
+  }
 
-    const files = repo === 'inventory-service'
-      ? { 'package.json': JSON.stringify({ name: 'inventory-service', version: '1.0.0', dependencies: { lodash: '4.17.15' } }, null, 2) }
-      : { 'requirements.txt': 'PyYAML==5.3.1\n' };
+  const seedFiles = repo === 'inventory-service'
+    ? {
+        'package.json': JSON.stringify({ name: 'inventory-service', version: '1.0.0', dependencies: { lodash: '4.17.15' }, scripts: { test: 'node test.js' } }, null, 2),
+        'test.js': `const assert = require('node:assert');\nconst pkg = require('./package.json');\nassert.strictEqual(pkg.dependencies.lodash, '4.17.21');\nconsole.log('inventory-service patched dependency verified');\n`,
+        '.github/workflows/autopatch.yml': `name: AutoPatch Inventory Verification\n\non:\n  pull_request:\n    branches: [main]\n  workflow_dispatch:\n\npermissions:\n  contents: read\n\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: '20'\n      - run: npm install\n      - run: npm test\n      - run: node -e "const p=require('./package.json'); if(p.dependencies.lodash!=='4.17.21') process.exit(1)"\n`
+      }
+    : repo === 'billing-api'
+      ? {
+          'requirements.txt': 'PyYAML==5.3.1\n',
+          'test_verify.py': `import yaml\nassert yaml.__version__ >= '5.4'\nprint('billing-api PyYAML verification passed')\n`,
+          '.github/workflows/autopatch.yml': `name: AutoPatch Billing Verification\n\non:\n  pull_request:\n    branches: [main]\n  workflow_dispatch:\n\npermissions:\n  contents: read\n\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: '3.12'\n      - run: pip install -r requirements.txt\n      - run: python test_verify.py\n`
+        }
+      : {};
 
-    for (const [fileName, content] of Object.entries(files)) {
-      await github(`/repos/${OWNER}/${repo}/contents/${fileName}`, {
+  for (const [fileName, content] of Object.entries(seedFiles)) {
+    const encodedName = fileName.split('/').map(encodeURIComponent).join('/');
+    try {
+      await github(`/repos/${OWNER}/${repo}/contents/${encodedName}?ref=main`);
+    } catch (_) {
+      await github(`/repos/${OWNER}/${repo}/contents/${encodedName}`, {
         method: 'PUT',
-        body: JSON.stringify({ message: `chore(demo): seed ${fileName}`, content: Buffer.from(content).toString('base64'), branch: 'main' })
+        body: JSON.stringify({ message: `chore(demo): add ${fileName}`, content: Buffer.from(content).toString('base64'), branch: 'main' })
       });
     }
-    return created;
   }
+  return existing;
 }
 
 http.createServer((req, res) => handler(req, res).catch(error => json(res, 500, { error: error.message }))).listen(PORT, () => {

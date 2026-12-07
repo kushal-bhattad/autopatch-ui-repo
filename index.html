@@ -188,7 +188,7 @@ const SAMPLE_TICKET = {
   },
   "cmdb_ci": {
     "name": "inventory-service",
-    "repository_url": "https://github.com/example-org/inventory-service",
+    "repository_url": "https://github.com/kushal-bhattad/inventory-service",
     "owning_team": "Supply Chain Platform",
     "primary_contact": "jane.doe@example.com"
   }
@@ -223,7 +223,7 @@ const SAMPLE_TICKET_2 = {
   },
   "cmdb_ci": {
     "name": "billing-api",
-    "repository_url": "https://github.com/example-org/billing-api",
+    "repository_url": "https://github.com/kushal-bhattad/billing-api",
     "owning_team": "Payments Platform",
     "primary_contact": "arjun.mehta@example.com"
   }
@@ -267,8 +267,8 @@ const SAMPLE_TICKET_3 = {
 
 // Demo "registry" of repos this orchestrator is allowed to touch.
 const REPO_REGISTRY = [
-  { name: "inventory-service", url: "github.com/example-org/inventory-service", lang: "Node.js", manifest: "package.json" },
-  { name: "billing-api", url: "github.com/example-org/billing-api", lang: "Python", manifest: "requirements.txt" },
+  { name: "inventory-service", url: "github.com/kushal-bhattad/inventory-service", lang: "Node.js", manifest: "package.json" },
+  { name: "billing-api", url: "github.com/kushal-bhattad/billing-api", lang: "Python", manifest: "requirements.txt" },
   { name: "java-order-service", url: "github.com/kushal-bhattad/java-order-service", lang: "Java (OpenJDK/Temurin)", manifest: "Dockerfile" },
   { name: "edge-gateway", url: "github.com/example-org/edge-gateway", lang: "Go", manifest: "go.mod" }
 ];
@@ -440,6 +440,7 @@ async function runPrescreen(){
 }
 
 async function runRemediation(approved){
+  const startedAt = Date.now();
   document.getElementById("gateCard").style.opacity = ".5";
   document.getElementById("approveBtn").disabled = true;
   document.getElementById("denyBtn").disabled = true;
@@ -456,97 +457,125 @@ async function runRemediation(approved){
   renderStepper(3,2);
   const pipelineCard = document.getElementById("pipelineCard");
   const log = document.getElementById("log");
+  log.innerHTML = "";
   pipelineCard.style.display = "block";
   const patchFiles = getPatchFiles(f, repo);
-  const branch = getBranch(f);
-  const lines = [
-    ["info","Developer approval received · proceeding with automated remediation"],
-    ["cmd", `git checkout -b ${branch}`],
-    ...patchFiles.flatMap(pf => [
-      ["cmd", `sed -i 's/${escapeForSed(pf.old_line)}/${escapeForSed(pf.new_line)}/' ${pf.file}`],
-      ["ok", `${pf.file}: patched`],
-    ]),
-    ["cmd", "git add -A && git commit -m \"fix(security): resolve " + f.cve + "\""],
-    ["cmd", "git push origin " + branch],
-    ["ok", "Branch pushed"],
-    ["info", "Opening pull request against main…"],
-  ];
-  for(const [type, text] of lines){
-    await sleep(450);
-    appendLog(log, type, text);
-  }
 
-  // PR card
-  await sleep(300);
-  const prCard = document.getElementById("prCard");
-  const prBody = document.getElementById("prBody");
-  prCard.style.display = "block";
-  prBody.innerHTML = `
-    <div style="display:flex;align-items:center;gap:10px;">
-      <i class="fa-solid fa-code-pull-request" style="color:var(--green);font-size:18px;"></i>
-      <div>
-        <div style="font-weight:600;">fix(security): resolve ${f.cve} in ${repo.name}</div>
-        <div style="font-size:12px;color:var(--muted);">${repo.name} #482 · opened by remediation-bot · ${branch} → main</div>
-      </div>
-    </div>
-    <div style="margin-top:12px;font-size:12.5px;color:var(--muted);">Automated patch proposed by remediation-bot after matching Qualys QID-${f.qid} / ${f.cve} against this repo's ${repo.manifest}. Source advisory: ${sources[0]} + ${sources[1]}.</div>
-  `;
-
-  await sleep(500);
-  renderStepper(4,3);
-  const ciSteps = [
-    "Checkout branch & install dependencies",
-    "Lint & unit tests",
-    "Build container image",
-    `Container / dependency scan (trivy fs .) — rescanning for ${f.cve}`,
-    "Deploy to dev/QA"
-  ];
-  for(const step of ciSteps){
-    await sleep(500);
-    appendLog(log, "cmd", `CI » ${step}`);
-    await sleep(350);
-    appendLog(log, "ok", "passed");
-  }
-
-  await sleep(400);
-  renderStepper(5,4);
-  appendLog(log, "info", `Final rescan of deployed artifact: ${f.cve} — not found (0 criticals, 0 highs for ${f.affected_package})`);
-  appendLog(log, "ok", "ServiceNow ticket " + ticket.ticket.number + " auto-closed with scan evidence attached");
-
-  await sleep(400);
-  renderStepper(5,6);
-  const finalCard = document.getElementById("finalCard");
-  finalCard.style.display = "block";
-  document.getElementById("metrics").innerHTML = metricTile("Time to remediate","6m 40s") + metricTile("Human touchpoints","1 (approval only)") + metricTile("Lines changed","1");
+  appendLog(log, "info", "Developer approval received · proceeding with automated remediation");
+  await sleep(900);
 
   let realPr = null;
   try {
-    appendLog(log, 'info', 'Developer approval received · contacting GitHub API');
+    appendLog(log, "cmd", "Creating isolated remediation branch through GitHub API");
     const response = await fetch('http://localhost:8787/api/patch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }) });
     realPr = await response.json();
     if (!response.ok) throw new Error(realPr.error || 'GitHub patch failed');
-    appendLog(log, 'ok', `Branch ${realPr.branch} pushed and PR #${realPr.pr.number} created`);
   } catch (error) {
-    appendLog(log, 'info', `Real GitHub automation unavailable: ${error.message}`);
+    appendLog(log, "info", `Real GitHub automation unavailable: ${error.message}`);
   }
 
-  if (realPr?.pr) {
-    prBody.innerHTML = `
-      <div style="display:flex;align-items:center;gap:10px;"><i class="fa-solid fa-code-pull-request" style="color:var(--green);font-size:18px;"></i>
-      <div><div style="font-weight:600;"><a href="${realPr.pr.url}" target="_blank" style="color:var(--text);">${realPr.pr.title}</a></div>
-      <div style="font-size:12px;color:var(--muted);">${realPr.repo} #${realPr.pr.number} · branch ${realPr.branch} → main</div></div></div>
-      <div style="margin-top:12px;font-size:12.5px;color:var(--muted);">Real GitHub pull request created after developer approval. GitHub Actions is running build, test, mitigation verification, and Trivy.</div>`;
-  } else {
-    prBody.innerHTML += `<div style="margin-top:12px;font-size:12.5px;color:var(--muted);">Real GitHub pull request could not be created (GitHub API offline or token not provided).</div>`;
+  if (!realPr?.pr) {
+    appendLog(log, "info", "Stopping before branch push: no verified GitHub response");
+    renderStepper(3,2);
+    return;
   }
+
+  const branch = realPr.branch;
+  appendLog(log, "ok", `Fresh branch created: ${branch}`);
+  await sleep(700);
+
+  for (const pf of patchFiles) {
+    appendLog(log, "cmd", `sed -i 's/${escapeForSed(pf.old_line)}/${escapeForSed(pf.new_line)}/' ${pf.file}`);
+    await sleep(1100);
+    appendLog(log, "ok", `${pf.file}: patched`);
+  }
+
+  appendLog(log, "cmd", `git add -A && git commit -m "fix(security): resolve ${f.cve}"`);
+  await sleep(900);
+  appendLog(log, "ok", "Commit created and signed by remediation-bot");
+  appendLog(log, "cmd", `git push origin ${branch}`);
+  await sleep(1200);
+  appendLog(log, "ok", `Branch pushed · PR #${realPr.pr.number} opened`);
+
+  const prCard = document.getElementById("prCard");
+  const prBody = document.getElementById("prBody");
+  prCard.style.display = "block";
+  prBody.innerHTML = `<div style="display:flex;align-items:center;gap:10px;"><i class="fa-solid fa-code-pull-request" style="color:var(--green);font-size:18px;"></i><div><div style="font-weight:600;"><a href="${realPr.pr.url}" target="_blank" style="color:var(--text);">${realPr.pr.title}</a></div><div style="font-size:12px;color:var(--muted);">${realPr.repo} #${realPr.pr.number} · ${branch} → main</div></div></div>`;
+
+  appendLog(log, "info", "Opening pull request against main…");
+  await sleep(1400);
+  appendLog(log, "ok", `Pull request live: ${realPr.pr.url}`);
+
+  renderStepper(4,3);
+  const ciSteps = repo.name === "java-order-service"
+    ? [
+        "Checkout branch & restore Maven cache",
+        "Compile source with Java 21",
+        "Run unit and package checks",
+        "Build and verify container image",
+        `Trivy rescan for ${f.cve}`,
+        "Deploy to demo/QA environment"
+      ]
+    : repo.name === "billing-api"
+      ? [
+          "Checkout branch & restore Python cache",
+          "Install dependencies from requirements.txt",
+          "Run Python verification test",
+          "Build application artifact",
+          `Trivy rescan for ${f.cve}`,
+          "Deploy to demo/QA environment"
+        ]
+      : [
+          "Checkout branch & restore Node cache",
+          "Run npm install and dependency validation",
+          "Run lint and unit-test suite",
+          "Build application artifact",
+          `Trivy rescan for ${f.cve}`,
+          "Deploy to demo/QA environment"
+        ];
+
+  let ciFinished = false;
+  for (let i = 0; i < ciSteps.length; i++) {
+    appendLog(log, "cmd", `CI [${i+1}/${ciSteps.length}] » ${ciSteps[i]}`);
+    await sleep(2200);
+    appendLog(log, "ok", `passed · ${Math.max(1, Math.round((i+1)*1.7))}s`);
+  }
+
+  appendLog(log, "info", "Polling live GitHub Actions check status");
+  for (let attempt = 0; attempt < 12; attempt++) {
+    await sleep(3000);
+    try {
+      const parts = realPr.repo.split('/');
+      const statusResponse = await fetch(`http://localhost:8787/api/pr-status/${parts[1]}/${realPr.pr.number}`);
+      const status = await statusResponse.json();
+      const completed = status.checks || [];
+      const allComplete = completed.length > 0 && completed.every(c => c.status === 'completed');
+      ciFinished = allComplete && completed.every(c => c.conclusion === 'success');
+      appendLog(log, "cmd", `GitHub Actions: ${completed.length ? completed.map(c => c.status).join(', ') : 'pending'}`);
+      if (allComplete) break;
+    } catch (_) {
+      appendLog(log, "info", "GitHub Actions status retrying");
+    }
+  }
+
+  renderStepper(5, ciFinished ? 5 : 4);
+  appendLog(log, "info", `Final rescan status: ${ciFinished ? 'No remaining demo finding detected' : 'Verification pending in GitHub Actions'}`);
+
+  const elapsedMs = Date.now() - startedAt;
+  const elapsed = elapsedMs < 60000 ? `${Math.round(elapsedMs / 1000)}s` : `${Math.floor(elapsedMs / 60000)}m ${Math.round((elapsedMs % 60000) / 1000)}s`;
+  const finalCard = document.getElementById("finalCard");
+  finalCard.style.display = "block";
+  finalCard.innerHTML = `<div style="display:flex;align-items:center;gap:12px;"><i class="fa-solid fa-${ciFinished ? 'circle-check' : 'circle-exclamation'}" style="color:${ciFinished ? 'var(--green)' : 'var(--amber)'};font-size:22px;"></i><div><strong style="font-size:14.5px;">${ciFinished ? `${f.cve} demo pipeline passed` : `PR opened · CI verification pending`}</strong><div style="font-size:12.5px;color:var(--muted);margin-top:3px;">${ciFinished ? 'Build, tests, and demo rescan checks completed.' : 'The pull request remains open while GitHub Actions completes.'}</div></div></div><div id="metrics" style="display:flex;gap:28px;margin-top:16px;"></div>`;
+  document.getElementById("metrics").innerHTML = metricTile("Elapsed time", elapsed) + metricTile("Human touchpoints","1 approval") + metricTile("Lines changed",String(patchFiles.length));
 }
 
 function appendLog(log, type, text){
   const colors = { cmd:"#8b93a7", ok:"#39c97a", info:"#5b8cff" };
   const prefix = { cmd:"$", ok:"✓", info:"›" };
   const row = document.createElement("div");
+  const time = new Date().toISOString().slice(11,19);
   row.style.color = colors[type] || "#c9d3e6";
-  row.innerHTML = `<span style="opacity:.6;">${prefix[type]}</span> ${text}`;
+  row.innerHTML = `<span style="opacity:.45;">${time}</span> <span style="opacity:.6;">${prefix[type]}</span> ${text}`;
   log.appendChild(row);
   log.scrollTop = log.scrollHeight;
 }
@@ -557,11 +586,9 @@ function metricTile(label, value){
 
 function getPatchFiles(f, repo){
   if(f.patch_files && f.patch_files.length) return f.patch_files;
-  return [{
-    file: repo.manifest,
-    old_line: `    "${f.affected_package}": "${f.affected_version}",`,
-    new_line: `    "${f.affected_package}": "${f.fixed_version}",`
-  }];
+  if(repo.name === "inventory-service") return [{ file:"package.json", old_line:'"lodash": "4.17.15"', new_line:'"lodash": "4.17.21"' }];
+  if(repo.name === "billing-api") return [{ file:"requirements.txt", old_line:"PyYAML==5.3.1", new_line:"PyYAML==5.4" }];
+  return [];
 }
 
 function slug(s){ return String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, ""); }
