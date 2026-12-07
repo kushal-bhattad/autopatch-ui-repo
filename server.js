@@ -174,7 +174,7 @@ async function handler(req, res) {
   if (req.method === 'GET' && url.pathname.startsWith('/api/pr-status/')) {
     try {
       const parts = url.pathname.split('/').filter(Boolean);
-      const number = parts[3];
+      const number = parts[2];
       const pr = await github(`/repos/${OWNER}/java-order-service/pulls/${number}`);
       let checks = [];
       if (pr.head?.sha) checks = await github(`/repos/${OWNER}/java-order-service/commits/${pr.head.sha}/check-runs`, { headers: { Accept: 'application/vnd.github+json' } }).then(r => r.check_runs || []);
