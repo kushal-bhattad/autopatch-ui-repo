@@ -1,0 +1,8 @@
+{
+  "servers": {
+    "jfrog": {
+      "type": "http",
+      "url": "https://trialyp5fgu.jfrog.io/mcp"
+    }
+  }
+}
