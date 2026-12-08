@@ -82,6 +82,7 @@
         <button class="ghost" id="loadSample1Btn" title="Node.js / lodash"><i class="fa-solid fa-file-import"></i> lodash (CVE-2020-8203)</button>
         <button class="ghost" id="loadSample2Btn" title="Python / PyYAML"><i class="fa-solid fa-file-import"></i> PyYAML (CVE-2020-14343)</button>
         <button class="ghost" id="loadSample3Btn" title="Java / OpenJDK"><i class="fa-solid fa-file-import"></i> Java4Shell (CVE-2026-114938)</button>
+        <button class="ghost" id="loadSample4Btn" title="No vendor fix"><i class="fa-solid fa-road-barrier"></i> Legacy parser — no fix (manual review)</button>
       </div>
       <div class="btnrow">
         <button class="ghost" id="uploadBtn"><i class="fa-solid fa-upload"></i> Upload ticket file</button>
@@ -107,6 +108,7 @@
       <h3 class="sec"><i class="fa-solid fa-bug"></i> 3 · Vulnerability &amp; proposed fix</h3>
       <div id="findingBody"></div>
       <div id="diffBody"></div>
+      <div id="advisoryBody"></div>
       <div class="card" style="margin-top:14px;background:#1a1510;border-color:#3a2d16;" id="gateCard">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
           <i class="fa-solid fa-user-shield" style="color:var(--amber);"></i>
@@ -265,12 +267,54 @@ const SAMPLE_TICKET_3 = {
   }
 };
 
+const SAMPLE_TICKET_4 = {
+  "ticket": {
+    "number": "VUL0010457",
+    "short_description": "Critical: Insecure deserialization in acme-legacy-parser 2.1.0 on reporting-service (no vendor fix available)",
+    "state": "Open",
+    "priority": "1 - Critical",
+    "assignment_group": "AppSec Remediation",
+    "opened_at": "2026-12-07 14:10:00",
+    "source": "Qualys VMDR"
+  },
+  "finding": {
+    "qid": "379999",
+    "cve": "CVE-2026-99999",
+    "cvss_base": 9.1,
+    "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+    "title": "Acme Legacy Parser Insecure Deserialization",
+    "description": "DEMO / UNVERIFIED: acme-legacy-parser 2.1.0 is presented with a fictional insecure-deserialization finding. No vendor-patched release is available, and the upstream project is unmaintained.",
+    "affected_package": "acme-legacy-parser",
+    "affected_version": "2.1.0",
+    "fixed_version": null,
+    "fix_available": false,
+    "vendor_status": "No patched release published; upstream project is unmaintained",
+    "detection_method": "Software Composition Analysis (PyPI dependency)",
+    "asset": { "hostname": "reporting-service", "repo_hint": "reporting-service", "environment": "production" }
+  },
+  "cmdb_ci": {
+    "name": "reporting-service",
+    "repository_url": "https://github.com/kushal-bhattad/reporting-service",
+    "owning_team": "Reporting Platform Team",
+    "environment": "production"
+  },
+  "recommended_action": "Manual review: apply compensating controls or replace the dependency.",
+  "demo_note": "DEMO / UNVERIFIED: CVE-2026-99999 and acme-legacy-parser are fictional.",
+  "jfrog_lookup": {
+    "repository": "pypi-autopatch-demo",
+    "searched_for": "acme-legacy-parser > 2.1.0",
+    "result": "NOT_FOUND",
+    "message": "No updated package or image found in JFrog for acme-legacy-parser"
+  }
+};
+
 // Demo "registry" of repos this orchestrator is allowed to touch.
 const REPO_REGISTRY = [
   { name: "inventory-service", url: "github.com/kushal-bhattad/inventory-service", lang: "Node.js", manifest: "package.json" },
   { name: "billing-api", url: "github.com/kushal-bhattad/billing-api", lang: "Python", manifest: "requirements.txt" },
   { name: "java-order-service", url: "github.com/kushal-bhattad/java-order-service", lang: "Java (OpenJDK/Temurin)", manifest: "Dockerfile" },
-  { name: "edge-gateway", url: "github.com/example-org/edge-gateway", lang: "Go", manifest: "go.mod" }
+  { name: "edge-gateway", url: "github.com/example-org/edge-gateway", lang: "Go", manifest: "go.mod" },
+  { name: "reporting-service", url: "github.com/kushal-bhattad/reporting-service", lang: "Python", manifest: "requirements.txt" }
 ];
 
 const sources = ["Qualys VMDR advisory", "OSV / GHSA-p6mc-m468-83gw", "Trivy vulnerability DB"];
@@ -302,6 +346,7 @@ ticketInput.value = "";
 document.getElementById("loadSample1Btn").onclick = () => { ticketInput.value = JSON.stringify(SAMPLE_TICKET, null, 2); };
 document.getElementById("loadSample2Btn").onclick = () => { ticketInput.value = JSON.stringify(SAMPLE_TICKET_2, null, 2); };
 document.getElementById("loadSample3Btn").onclick = () => { ticketInput.value = JSON.stringify(SAMPLE_TICKET_3, null, 2); };
+document.getElementById("loadSample4Btn").onclick = () => { ticketInput.value = JSON.stringify(SAMPLE_TICKET_4, null, 2); };
 document.getElementById("uploadBtn").onclick = () => document.getElementById("fileInput").click();
 document.getElementById("fileInput").onchange = (e) => {
   const f = e.target.files[0]; if(!f) return;
@@ -395,6 +440,47 @@ async function runPrescreen(){
   const patchFiles = getPatchFiles(f, repo);
   const diffBody = document.getElementById("diffBody");
   const gateCard = document.getElementById("gateCard");
+
+  // ---- No-fix path: ticket says no patched release exists ----
+  const noFix = f.fix_available === false || !f.fixed_version;
+  if (noFix) {
+    const jl = parsed.jfrog_lookup || {};
+    gateCard.style.display = "none";
+    diffBody.innerHTML = `
+      <div class="card" style="margin-top:14px;background:#0d1519;border-color:#1f3c45;">
+        <div style="font-size:12.5px;"><i class="fa-solid fa-spinner fa-spin" style="color:#65c7df;"></i> Checking JFrog repositories for an upgraded artifact…</div>
+        <div style="font-size:11.5px;color:var(--muted);margin-top:7px;">Repository discovery → compatible version → artifact path → digest validation</div>
+      </div>`;
+    await sleep(1800);
+    diffBody.innerHTML = `
+      <div class="card" style="margin-top:14px;background:#1a1510;border-color:#7a4930;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;">
+          <strong style="font-size:13px;color:var(--amber);"><i class="fa-solid fa-triangle-exclamation"></i> ${jl.message || ("No updated package or image found in JFrog for " + f.affected_package)}</strong>
+          <span class="badge" style="border-color:#7a4930;color:var(--amber);">${jl.result || "NOT_FOUND"}</span>
+        </div>
+        <div style="font-size:12.5px;line-height:1.8;color:var(--muted);">
+          <div><b style="color:var(--text);">JFrog repository searched</b> · ${jl.repository || "n/a"}</div>
+          <div><b style="color:var(--text);">Looked for</b> · ${jl.searched_for || (f.affected_package + " newer than " + f.affected_version)}</div>
+          <div><b style="color:var(--text);">Vendor status</b> · ${f.vendor_status || "No fixed version available"}</div>
+          <div><b style="color:var(--text);">Recommended action</b> · ${parsed.recommended_action || "Manual review required"}</div>
+        </div>
+        <div style="font-size:12.5px;color:var(--muted);margin-top:10px;">No safe patch can be generated, so the automated patch and PR steps are disabled for this ticket.</div>
+        <div class="btnrow">
+          <button class="deny" id="manualReviewBtn"><i class="fa-solid fa-user-shield"></i> Route to AppSec manual review</button>
+        </div>
+        <div id="manualReviewResult" style="display:none;font-size:12.5px;margin-top:12px;color:var(--red);"></div>
+      </div>`;
+    document.getElementById("manualReviewBtn").onclick = () => {
+      const res = document.getElementById("manualReviewResult");
+      res.style.display = "block";
+      res.innerHTML = `<i class="fa-solid fa-circle-exclamation"></i> Ticket ${parsed.ticket.number} routed back to the AppSec queue for manual review. No changes were made to <code>${repo.name}</code>.`;
+      document.getElementById("manualReviewBtn").disabled = true;
+      renderStepper(2, 2);
+    };
+    renderStepper(2, 1);
+    prescreenBtn.disabled = false;
+    return;
+  }
   diffBody.innerHTML = `
     <div class="card" style="margin-top:14px;background:#0d1519;border-color:#1f3c45;">
       <div style="font-size:12.5px;"><i class="fa-solid fa-spinner fa-spin" style="color:#65c7df;"></i> Checking JFrog repositories for an upgraded artifact…</div>
