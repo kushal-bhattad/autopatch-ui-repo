@@ -69,6 +69,24 @@
   .dropzone.drag{border-color:var(--accent);color:var(--accent);}
 </style>
 
+<style>
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:-2px 0 14px;}
+  .tabs .tab{background:transparent;border:none;border-bottom:2px solid transparent;border-radius:0;padding:8px 14px;color:var(--muted);font-size:12.5px;font-weight:600;cursor:pointer;}
+  .tabs .tab.active{color:var(--text);border-bottom-color:var(--accent);}
+  .tabs .tab .badge{margin-left:6px;}
+  .tbar{height:6px;background:#0c1019;border:1px solid var(--border);border-radius:999px;overflow:hidden;margin-bottom:12px;}
+  .tbar > div{height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--green));transition:width .35s;}
+  .trow{display:flex;align-items:center;gap:12px;padding:9px 4px;border-bottom:1px solid var(--border);font-size:12.5px;}
+  .trow:last-child{border-bottom:none;}
+  .trow .ticon{width:20px;text-align:center;color:var(--muted);flex:none;}
+  .trow .tmain{flex:1;}
+  .trow .tname{color:var(--text);}
+  .trow .tdetail{color:var(--muted);font-size:11.5px;margin-top:2px;font-family:var(--mono);}
+  .trow .tdur{color:var(--muted);font-size:11.5px;font-family:var(--mono);flex:none;}
+  .trow.running .ticon{color:var(--accent);}
+  .trow.pass .ticon,.trow.pass .tdur{color:var(--green);}
+</style>
+
 <div class="layout">
 
   <!-- LEFT: ticket intake -->
@@ -127,8 +145,35 @@
       <p style="font-size:13px;">Ticket routed back to AppSec queue for manual review. No changes were made to <code id="denyRepoName"></code>.</p>
     </div>
 
+    <div class="card" id="testCard" style="display:none;">
+      <h3 class="sec"><i class="fa-solid fa-vial-circle-check"></i> 4 · Remediate &amp; test (sandbox)</h3>
+      <div class="tabs" id="testTabs">
+        <button class="tab active" data-tab="results">Test results <span class="badge" id="testCount">0/0</span></button>
+        <button class="tab" data-tab="diff">Patched files</button>
+      </div>
+      <div id="tabResults">
+        <div class="tbar"><div id="testBar"></div></div>
+        <div id="testList"></div>
+        <div id="testSummary" style="font-size:12.5px;margin-top:12px;color:var(--muted);"></div>
+      </div>
+      <div id="tabDiff" style="display:none;"></div>
+
+      <div class="card" id="prGate" style="display:none;margin-top:14px;background:#1a1510;border-color:#3a2d16;">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+          <i class="fa-solid fa-user-shield" style="color:var(--amber);"></i>
+          <strong style="font-size:13px;">Human gate — approve raising the pull request</strong>
+        </div>
+        <p id="prGateText" style="font-size:12.5px;color:var(--muted);margin:0 0 12px;"></p>
+        <div class="btnrow">
+          <button class="approve" id="raisePrBtn"><i class="fa-brands fa-github"></i> Approve &amp; raise PR</button>
+          <button class="deny" id="skipPrBtn"><i class="fa-solid fa-xmark"></i> Don't raise PR</button>
+        </div>
+        <div id="prGateResult" style="display:none;font-size:12.5px;margin-top:12px;color:var(--red);"></div>
+      </div>
+    </div>
+
     <div class="card" id="pipelineCard" style="display:none;">
-      <h3 class="sec"><i class="fa-solid fa-terminal"></i> 4–6 · Remediate, deploy &amp; verify (agent log)</h3>
+      <h3 class="sec"><i class="fa-solid fa-terminal"></i> 5–6 · Raise PR, deploy &amp; verify (agent log)</h3>
       <div id="log" style="background:#070a10;border:1px solid var(--border);border-radius:10px;padding:14px;font-family:var(--mono);font-size:12px;line-height:1.8;height:260px;overflow-y:auto;"></div>
     </div>
 
@@ -146,6 +191,20 @@
         </div>
       </div>
       <div id="metrics" style="display:flex;gap:28px;margin-top:16px;"></div>
+    </div>
+
+    <div class="card" id="reportCard" style="display:none;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">
+        <div>
+          <h3 class="sec" style="margin-bottom:4px;"><i class="fa-solid fa-file-arrow-down"></i> Run report</h3>
+          <div id="reportOutcome" style="font-size:13px;"></div>
+          <div style="font-size:12px;color:var(--muted);margin-top:3px;">Includes the ticket, repo match, JFrog lookup, fix diff, test results, approvals, PR link, timeline and the full pipeline log.</div>
+        </div>
+        <div class="btnrow" style="margin-top:0;">
+          <button class="primary" id="downloadReportBtn"><i class="fa-solid fa-download"></i> Download report</button>
+          <button class="ghost" id="downloadJsonBtn"><i class="fa-solid fa-file-code"></i> Download JSON</button>
+        </div>
+      </div>
     </div>
 
     <div class="card" id="emptyState">
@@ -399,6 +458,7 @@ async function runPrescreen(){
   const hint = (parsed.cmdb_ci && parsed.cmdb_ci.name) || (parsed.finding && parsed.finding.asset && parsed.finding.asset.repo_hint) || "";
   const repo = REPO_REGISTRY.find(r => r.name === hint) || null;
   CURRENT = { ticket: parsed, repo };
+  newRun(parsed);
 
   const matchCard = document.getElementById("matchCard");
   const matchBody = document.getElementById("matchBody");
@@ -409,6 +469,8 @@ async function runPrescreen(){
 
   if(!repo){
     matchBody.innerHTML = `<span style="color:var(--red);"><i class="fa-solid fa-triangle-exclamation"></i> No matching repo found for "<b>${hint || "unknown"}</b>". Ticket flagged for manual triage.</span>`;
+    recordEvent("Repo match failed", hint || "unknown");
+    showReportCard("No matching repo · ticket flagged for manual triage");
     prescreenBtn.disabled = false;
     return;
   }
@@ -421,6 +483,9 @@ async function runPrescreen(){
   await sleep(1000);
   renderStepper(1,1);
   matchBody.innerHTML += `<div style="color:var(--green);margin-top:4px;"><i class="fa-solid fa-check"></i> Clone complete · HEAD at <code>main</code> · manifest: <code>${repo.manifest}</code></div>`;
+  RUN.repo = { name: repo.name, url: repo.url, language: repo.lang, manifest: repo.manifest };
+  recordEvent("Repo matched", `${parsed.ticket.number} → ${repo.name}`);
+  recordEvent("Repository cloned (read-only)", `${repo.url} · manifest ${repo.manifest}`);
 
   // finding card
   const f = parsed.finding;
@@ -438,6 +503,7 @@ async function runPrescreen(){
     <div style="font-size:12.5px;color:var(--muted);">Cross-referenced against: ${sources.join(" · ")}</div>
   `;
   const patchFiles = getPatchFiles(f, repo);
+  RUN.patchFiles = patchFiles;
   const diffBody = document.getElementById("diffBody");
   const gateCard = document.getElementById("gateCard");
 
@@ -470,12 +536,16 @@ async function runPrescreen(){
         </div>
         <div id="manualReviewResult" style="display:none;font-size:12.5px;margin-top:12px;color:var(--red);"></div>
       </div>`;
+    RUN.jfrog = { found: false, repository: jl.repository, searched_for: jl.searched_for, result: jl.result || "NOT_FOUND", message: jl.message, vendorStatus: f.vendor_status, recommended: parsed.recommended_action };
+    recordEvent("JFrog lookup", jl.message || "No updated package or image found");
     document.getElementById("manualReviewBtn").onclick = () => {
       const res = document.getElementById("manualReviewResult");
       res.style.display = "block";
       res.innerHTML = `<i class="fa-solid fa-circle-exclamation"></i> Ticket ${parsed.ticket.number} routed back to the AppSec queue for manual review. No changes were made to <code>${repo.name}</code>.`;
       document.getElementById("manualReviewBtn").disabled = true;
       renderStepper(2, 2);
+      RUN.approvals.push({ gate: "Manual review routing", decision: "Routed to AppSec queue", at: nowIso() });
+      showReportCard("Routed to AppSec manual review · no fixed artifact available in JFrog");
     };
     renderStepper(2, 1);
     prescreenBtn.disabled = false;
@@ -520,7 +590,11 @@ async function runPrescreen(){
 <span style="color:#39c97a;">+${pf.new_line}</span></pre>`).join("")}
       </div>`;
     gateCard.style.display = "block";
+    RUN.jfrog = { found: true, ...pkg };
+    recordEvent("JFrog lookup", `Fixed artifact found: ${pkg.name}@${pkg.fixed} (${pkg.repository})`);
   } catch (_) {
+    RUN.jfrog = { found: false, error: "JFrog catalog unreachable or package missing" };
+    recordEvent("JFrog lookup", "Upgraded artifact not found in JFrog");
     diffBody.innerHTML = `<div class="card" style="margin-top:14px;border-color:#7a4930;background:#1a1510;"><strong style="color:var(--amber);">Upgraded artifact not found in JFrog</strong><div style="font-size:12.5px;color:var(--muted);margin-top:6px;">No safe patch will be applied. Route to manual review.</div></div>`;
   }
 
@@ -538,6 +612,8 @@ async function runPrescreen(){
 
   // show advisory status (for demo, just checks if any CVE is in the ticket)
   const hasCve = !!(parsed.finding.cve && parsed.finding.cve.startsWith("CVE-"));
+  RUN.advisory = { linkedToCve: hasCve, osvNvd: advisoryStatus };
+  recordEvent("Advisory check", hasCve ? `Linked to ${parsed.finding.cve}` : "No CVE advisory found");
   const advisoryBody = document.getElementById("advisoryBody");
   advisoryBody.innerHTML = `
     <div style="margin-top:14px;">
@@ -553,10 +629,280 @@ async function runPrescreen(){
   if (advisoryStatus) {
     advisoryBody.innerHTML += `
       <div style="margin-top:10px;font-size:12.5px;color:var(--muted);">
-        OSV/NVD status: ${advisoryStatus.status} ${advisoryStatus.details ? `(${advisoryStatus.details})` : ""}
+        OSV/NVD status: ${advisoryStatus.advisoryStatus || "unknown"} (OSV ${advisoryStatus.osvVerified ? "verified" : "not found"}, NVD ${advisoryStatus.nvdVerified ? "verified" : "not found"})
       </div>
     `;
   }
+}
+
+/* ---------- test stage (dummy sandbox tests) + PR approval gate ---------- */
+
+function buildTestPlan(f, repo, patchFiles){
+  const lang = repo.lang || "";
+  const fileList = patchFiles.length ? patchFiles.map(p => p.file).join(", ") : repo.manifest;
+  const jfrogRepo = repo.name === "inventory-service" ? "npm-autopatch-demo"
+                  : repo.name === "billing-api" ? "pypi-autopatch-demo"
+                  : repo.name === "java-order-service" ? "docker-autopatch-demo" : "jfrog";
+  const plan = [
+    { name: "Patch applies cleanly", detail: `git apply --check · ${fileList}`, ms: 900 },
+    { name: "Fixed artifact resolves from JFrog", detail: `${jfrogRepo} · ${f.affected_package} ${f.fixed_version || ""}`.trim(), ms: 1100 }
+  ];
+  if (lang.includes("Node")) {
+    plan.push({ name: "Install dependencies", detail: "npm ci · 0 vulnerabilities in patched tree", ms: 1200 });
+    plan.push({ name: "Unit tests", detail: "npm test · 24 passed, 0 failed", ms: 1400 });
+  } else if (lang.includes("Python")) {
+    plan.push({ name: "Install dependencies", detail: "pip install -r requirements.txt · resolved", ms: 1200 });
+    plan.push({ name: "Unit tests", detail: "pytest · 31 passed, 0 failed", ms: 1400 });
+  } else if (lang.includes("Java")) {
+    plan.push({ name: "Build", detail: "mvn clean package · BUILD SUCCESS", ms: 1500 });
+    plan.push({ name: "Unit tests", detail: "mvn test · 42 passed, 0 failed", ms: 1400 });
+    plan.push({ name: "Container image builds", detail: "docker build · patched base image", ms: 1300 });
+  } else {
+    plan.push({ name: "Build", detail: "build · success", ms: 1200 });
+    plan.push({ name: "Unit tests", detail: "test suite · all passed", ms: 1400 });
+  }
+  plan.push({ name: "Regression suite", detail: "118 passed, 0 failed, 0 skipped", ms: 1300 });
+  plan.push({ name: `Rescan: ${f.cve} no longer detected`, detail: "Trivy / Qualys rescan of patched build", ms: 1200 });
+  plan.push({ name: "Smoke test", detail: "GET /health → 200 OK", ms: 800 });
+  return plan;
+}
+
+async function runTestStage(f, repo, patchFiles){
+  renderStepper(3,3);
+  const card = document.getElementById("testCard");
+  card.style.display = "block";
+
+  // tabs
+  const tabs = document.querySelectorAll("#testTabs .tab");
+  tabs.forEach(b => b.onclick = () => {
+    tabs.forEach(x => x.classList.toggle("active", x === b));
+    document.getElementById("tabResults").style.display = b.dataset.tab === "results" ? "block" : "none";
+    document.getElementById("tabDiff").style.display = b.dataset.tab === "diff" ? "block" : "none";
+  });
+
+  document.getElementById("tabDiff").innerHTML = patchFiles.length ? patchFiles.map(pf => `
+    <pre style="background:#070a10;border:1px solid var(--border);border-radius:10px;padding:12px;font-family:var(--mono);font-size:12px;overflow-x:auto;margin:0 0 10px;"><span style="color:#8b93a7;">--- a/${pf.file}\n+++ b/${pf.file}</span>
+<span style="color:#ef5a6f;">-${pf.old_line}</span>
+<span style="color:#39c97a;">+${pf.new_line}</span></pre>`).join("") : `<div style="font-size:12.5px;color:var(--muted);">No file changes.</div>`;
+
+  const plan = buildTestPlan(f, repo, patchFiles);
+  const list = document.getElementById("testList");
+  list.innerHTML = plan.map((t, i) => `
+    <div class="trow" id="trow${i}">
+      <span class="ticon"><i class="fa-regular fa-circle"></i></span>
+      <div class="tmain"><div class="tname">${t.name}</div><div class="tdetail">${t.detail}</div></div>
+      <span class="tdur" id="tdur${i}">queued</span>
+    </div>`).join("");
+  const bar = document.getElementById("testBar");
+  const count = document.getElementById("testCount");
+  const summary = document.getElementById("testSummary");
+  bar.style.width = "0%";
+  count.textContent = `0/${plan.length}`;
+  summary.textContent = "Running tests in an isolated sandbox…";
+  document.getElementById("prGate").style.display = "none";
+
+  const started = Date.now();
+  recordEvent("Sandbox tests started", `${plan.length} tests`);
+  for (let i = 0; i < plan.length; i++) {
+    const row = document.getElementById(`trow${i}`);
+    row.classList.add("running");
+    row.querySelector(".ticon").innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+    document.getElementById(`tdur${i}`).textContent = "running…";
+    await sleep(plan[i].ms);
+    row.classList.remove("running");
+    row.classList.add("pass");
+    row.querySelector(".ticon").innerHTML = '<i class="fa-solid fa-circle-check"></i>';
+    document.getElementById(`tdur${i}`).textContent = `${(plan[i].ms / 1000 + 0.1).toFixed(1)}s · passed`;
+    RUN.tests.push({ name: plan[i].name, detail: plan[i].detail, result: "passed", duration: `${(plan[i].ms / 1000 + 0.1).toFixed(1)}s` });
+    bar.style.width = `${Math.round(((i + 1) / plan.length) * 100)}%`;
+    count.textContent = `${i + 1}/${plan.length}`;
+  }
+
+  const secs = ((Date.now() - started) / 1000).toFixed(1);
+  summary.innerHTML = `<span style="color:var(--green);"><i class="fa-solid fa-circle-check"></i> All ${plan.length} tests passed</span> · ${secs}s`;
+
+  recordEvent("Sandbox tests passed", `${plan.length}/${plan.length} passed in ${secs}s`);
+  document.getElementById("prGateText").textContent =
+    `All ${plan.length} tests passed for the patched ${repo.name}. Do you want to raise a pull request for ${f.cve}? Nothing is pushed to GitHub until you approve.`;
+  document.getElementById("prGate").style.display = "block";
+  return true;
+}
+
+function waitForPrDecision(){
+  return new Promise(resolve => {
+    const raise = document.getElementById("raisePrBtn");
+    const skip = document.getElementById("skipPrBtn");
+    const lock = () => { raise.disabled = true; skip.disabled = true; document.getElementById("prGate").style.opacity = ".6"; };
+    raise.onclick = () => { lock(); resolve(true); };
+    skip.onclick = () => { lock(); resolve(false); };
+  });
+}
+
+/* ---------- run record + downloadable report ---------- */
+
+let RUN = null;
+
+function nowIso(){ return new Date().toISOString(); }
+
+function newRun(parsed){
+  const tk = (parsed && parsed.ticket) || {};
+  const f = (parsed && parsed.finding) || {};
+  RUN = { startedAt: nowIso(), finishedAt: null, elapsed: null, outcome: null, ciPassed: null,
+          ticket: parsed, repo: null, jfrog: null, advisory: null, patchFiles: [],
+          tests: [], approvals: [], pr: null, timeline: [], log: [] };
+  const card = document.getElementById("reportCard");
+  if (card) card.style.display = "none";
+  recordEvent("Ticket ingested", `${tk.number || "unknown ticket"} · ${f.cve || "no CVE"}`);
+}
+
+function recordEvent(label, detail){
+  if (RUN) RUN.timeline.push({ at: nowIso(), label, detail: detail || "" });
+}
+
+function plainText(html){
+  const d = document.createElement("div");
+  d.innerHTML = html;
+  return (d.textContent || "").replace(/\s+/g, " ").trim();
+}
+
+function esc(s){
+  return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+function fmtTime(iso){
+  try { return new Date(iso).toLocaleString(); } catch (_) { return iso; }
+}
+
+function safeName(s){
+  return String(s || "run").replace(/[^A-Za-z0-9._-]+/g, "-");
+}
+
+function downloadFile(name, mime, content){
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+function reportBaseName(){
+  const tk = (RUN.ticket && RUN.ticket.ticket) || {};
+  const f = (RUN.ticket && RUN.ticket.finding) || {};
+  return `autopatch-report-${safeName(tk.number)}-${safeName(f.cve)}`;
+}
+
+function showReportCard(outcome){
+  if (!RUN) return;
+  RUN.outcome = outcome;
+  RUN.finishedAt = nowIso();
+  if (!RUN.elapsed) {
+    const ms = new Date(RUN.finishedAt) - new Date(RUN.startedAt);
+    RUN.elapsed = ms < 60000 ? `${Math.round(ms / 1000)}s` : `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s`;
+  }
+  recordEvent("Run finished", outcome);
+  const card = document.getElementById("reportCard");
+  card.style.display = "block";
+  document.getElementById("reportOutcome").textContent = outcome;
+  document.getElementById("downloadReportBtn").onclick = () => downloadFile(`${reportBaseName()}.html`, "text/html;charset=utf-8", buildReportHtml());
+  document.getElementById("downloadJsonBtn").onclick = () => downloadFile(`${reportBaseName()}.json`, "application/json", JSON.stringify(RUN, null, 2));
+  try { card.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (_) {}
+}
+
+function buildReportHtml(){
+  const r = RUN;
+  const tk = (r.ticket && r.ticket.ticket) || {};
+  const f = (r.ticket && r.ticket.finding) || {};
+  const ci = (r.ticket && r.ticket.cmdb_ci) || {};
+  const kv = (k, v) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`;
+  const j = r.jfrog;
+
+  const jfrogHtml = !j ? "<p>No JFrog lookup was recorded.</p>" : j.found
+    ? `<table>${kv("Result", "<b>Fixed artifact found</b>")}${kv("Repository", esc(j.repository))}${kv("Format", esc(j.format))}${kv("Package", esc(j.name + "@" + j.fixed))}${kv("Artifact path", "<code>" + esc(j.path) + "</code>")}${kv("Evidence", esc(j.sha256))}</table>`
+    : `<table>${kv("Result", "<b>No updated package or image found</b>")}${kv("Repository searched", esc(j.repository || "n/a"))}${kv("Looked for", esc(j.searched_for || ""))}${kv("Message", esc(j.message || j.error || ""))}${kv("Vendor status", esc(j.vendorStatus || ""))}${kv("Recommended action", esc(j.recommended || ""))}</table>`;
+
+  const diffHtml = (r.patchFiles && r.patchFiles.length)
+    ? r.patchFiles.map(pf => `<pre><span class="m">--- a/${esc(pf.file)}\n+++ b/${esc(pf.file)}</span>\n<span class="d">-${esc(pf.old_line)}</span>\n<span class="a">+${esc(pf.new_line)}</span></pre>`).join("")
+    : "<p>No file changes were proposed.</p>";
+
+  const testsHtml = r.tests.length
+    ? `<table class="grid"><tr><th>#</th><th>Test</th><th>Detail</th><th>Result</th><th>Duration</th></tr>${r.tests.map((t, i) => `<tr><td>${i + 1}</td><td>${esc(t.name)}</td><td><code>${esc(t.detail)}</code></td><td class="ok">${esc(t.result)}</td><td>${esc(t.duration)}</td></tr>`).join("")}</table>`
+    : "<p>The test stage was not run.</p>";
+
+  const approvalsHtml = r.approvals.length
+    ? `<table class="grid"><tr><th>Gate</th><th>Decision</th><th>Time</th></tr>${r.approvals.map(a => `<tr><td>${esc(a.gate)}</td><td><b>${esc(a.decision)}</b></td><td>${esc(fmtTime(a.at))}</td></tr>`).join("")}</table>`
+    : "<p>No human decisions were recorded.</p>";
+
+  const p = r.pr;
+  const prHtml = p
+    ? `<table>${kv("Title", esc(p.pr && p.pr.title))}${kv("Repository", esc(p.repo))}${kv("Pull request", "#" + esc(p.pr && p.pr.number))}${kv("Branch", esc(p.branch) + " → main")}${kv("URL", `<a href="${esc(p.pr && p.pr.url)}">${esc(p.pr && p.pr.url)}</a>`)}</table>`
+    : "<p>No pull request was raised in this run.</p>";
+
+  const timelineHtml = `<table class="grid"><tr><th>Time</th><th>Step</th><th>Detail</th></tr>${r.timeline.map(e => `<tr><td>${esc(fmtTime(e.at))}</td><td>${esc(e.label)}</td><td>${esc(e.detail)}</td></tr>`).join("")}</table>`;
+
+  const logHtml = r.log.length
+    ? `<div class="log">${r.log.map(l => `<div>${esc(l.at.slice(11, 19))} ${l.type === "ok" ? "✓" : l.type === "cmd" ? "$" : "›"} ${esc(l.text)}</div>`).join("")}</div>`
+    : "<p>No pipeline log was recorded (the run stopped before the PR stage).</p>";
+
+  const adv = r.advisory;
+  const advHtml = adv
+    ? `<table>${kv("Linked to a CVE advisory", adv.linkedToCve ? "Yes" : "No")}${kv("OSV / NVD check", adv.osvNvd ? esc(`${adv.osvNvd.advisoryStatus || "unknown"} (OSV ${adv.osvNvd.osvVerified ? "verified" : "not found"}, NVD ${adv.osvNvd.nvdVerified ? "verified" : "not found"})`) : "Not available (API unreachable)")}</table>`
+    : "<p>No advisory check was recorded.</p>";
+
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>AutoPatch report ${esc(tk.number)} ${esc(f.cve)}</title>
+<style>
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1b2333;max-width:960px;margin:32px auto;padding:0 20px;line-height:1.5;}
+  h1{font-size:24px;margin:0 0 4px;} h2{font-size:16px;margin:30px 0 10px;border-bottom:2px solid #e3e8f2;padding-bottom:6px;}
+  .sub{color:#667089;font-size:13px;}
+  .banner{background:#eef4ff;border:1px solid #c9d9ff;border-radius:10px;padding:14px 16px;margin:18px 0;font-size:15px;}
+  table{border-collapse:collapse;width:100%;font-size:13px;} th,td{text-align:left;padding:7px 10px;border-bottom:1px solid #e3e8f2;vertical-align:top;}
+  table:not(.grid) th{width:200px;color:#667089;font-weight:600;} table.grid th{background:#f4f6fb;}
+  code,pre,.log{font-family:SFMono-Regular,Consolas,Menlo,monospace;font-size:12px;}
+  pre{background:#0f1420;color:#d8e0f0;padding:12px;border-radius:8px;overflow-x:auto;} .m{color:#8b93a7;} .d{color:#ff7b8f;} .a{color:#4fd38d;}
+  .ok{color:#17803d;font-weight:600;} .log{background:#0f1420;color:#d8e0f0;padding:12px;border-radius:8px;} .log div{padding:1px 0;}
+  .note{font-size:12.5px;color:#667089;} @media print{body{margin:0;}}
+</style></head><body>
+<h1>AutoPatch remediation report</h1>
+<div class="sub">Generated ${esc(fmtTime(nowIso()))} · run started ${esc(fmtTime(r.startedAt))}${r.elapsed ? " · elapsed " + esc(r.elapsed) : ""}</div>
+<div class="banner"><b>Outcome:</b> ${esc(r.outcome || "In progress")}</div>
+
+<h2>1. Ticket and finding</h2>
+<table>${kv("Ticket", esc(tk.number))}${kv("Summary", esc(tk.short_description))}${kv("Source", esc(tk.source))}${kv("Priority", esc(tk.priority))}${kv("Assignment group", esc(tk.assignment_group))}${kv("CVE", esc(f.cve))}${kv("CVSS", esc(f.cvss_base) + " (" + esc(f.cvss_vector) + ")")}${kv("Package", esc(f.affected_package) + " " + esc(f.affected_version) + " → " + esc(f.fixed_version || "no fixed version available"))}${kv("Detection method", esc(f.detection_method))}${kv("Description", esc(f.description))}</table>
+
+<h2>2. Asset and repository match</h2>
+<table>${kv("CMDB item", esc(ci.name))}${kv("Matched repository", r.repo ? esc(r.repo.name) + " (" + esc(r.repo.url) + ")" : "No matching repository")}${kv("Language", r.repo ? esc(r.repo.language) : "")}${kv("Manifest", r.repo ? esc(r.repo.manifest) : "")}${kv("Owning team", esc(ci.owning_team))}</table>
+
+<h2>3. JFrog artifact lookup</h2>
+${jfrogHtml}
+
+<h2>4. Advisory status</h2>
+${advHtml}
+
+<h2>5. Proposed fix</h2>
+${diffHtml}
+
+<h2>6. Sandbox test results</h2>
+${testsHtml}
+
+<h2>7. Human approvals</h2>
+${approvalsHtml}
+
+<h2>8. Pull request</h2>
+${prHtml}
+
+<h2>9. Timeline</h2>
+${timelineHtml}
+
+<h2>10. Pipeline log (agent and CI)</h2>
+${logHtml}
+
+<h2>Notes</h2>
+<p class="note">The sandbox tests in this prototype are simulated demo steps, not real test runs. When a pull request is raised, the branch, PR and CI status come from the live GitHub API. Qualys, ServiceNow and Aqua stages are simulated. CVE identifiers marked demo or unverified are illustrative only.</p>
+</body></html>`;
 }
 
 async function runRemediation(approved){
@@ -567,22 +913,43 @@ async function runRemediation(approved){
   const { ticket, repo } = CURRENT;
   const f = ticket.finding;
 
+  RUN.approvals.push({ gate: "Developer review of proposed fix", decision: approved ? "Approved" : "Denied", at: nowIso() });
+  recordEvent("Developer review", approved ? "Approved the proposed fix" : "Denied the proposed fix");
+
   if(!approved){
     renderStepper(2,2);
     document.getElementById("denyRepoName").textContent = repo.name;
     document.getElementById("denyResult").style.display = "block";
+    showReportCard("Denied at developer review · no changes were made");
     return;
   }
 
-  renderStepper(3,2);
+  const patchFiles = getPatchFiles(f, repo);
+
+  // Stage 1: run the (dummy) test suite in a sandbox
+  await runTestStage(f, repo, patchFiles);
+
+  // Stage 2: second human gate before anything is pushed to GitHub
+  const raisePr = await waitForPrDecision();
+  RUN.approvals.push({ gate: "Raise pull request", decision: raisePr ? "Approved" : "Declined", at: nowIso() });
+  recordEvent("PR approval", raisePr ? "Developer approved raising the pull request" : "Developer declined to raise the pull request");
+  if (!raisePr) {
+    const res = document.getElementById("prGateResult");
+    res.style.display = "block";
+    res.innerHTML = `<i class="fa-solid fa-circle-exclamation"></i> Pull request not raised. The patch stays in the sandbox and ticket ${ticket.ticket.number} is routed back to AppSec. No changes were made to <code>${repo.name}</code>.`;
+    renderStepper(3,3);
+    showReportCard("All tests passed · pull request not raised (developer declined)");
+    return;
+  }
+
+  renderStepper(4,4);
   const pipelineCard = document.getElementById("pipelineCard");
   const log = document.getElementById("log");
   log.innerHTML = "";
   pipelineCard.style.display = "block";
-  const patchFiles = getPatchFiles(f, repo);
 
-  appendLog(log, "info", "Developer approval received · proceeding with automated remediation");
-  await sleep(900);
+  appendLog(log, "ok", `All sandbox tests passed · developer approved raising a pull request`);
+  await sleep(700);
 
   let realPr = null;
   try {
@@ -597,10 +964,13 @@ async function runRemediation(approved){
   if (!realPr?.pr) {
     appendLog(log, "info", "Stopping before branch push: no verified GitHub response");
     renderStepper(3,2);
+    showReportCard("Stopped · GitHub automation unavailable, no pull request was created");
     return;
   }
 
   const branch = realPr.branch;
+  RUN.pr = realPr;
+  recordEvent("Branch created", branch);
   appendLog(log, "ok", `Fresh branch created: ${branch}`);
   await sleep(700);
 
@@ -626,7 +996,7 @@ async function runRemediation(approved){
   await sleep(1400);
   appendLog(log, "ok", `Pull request live: ${realPr.pr.url}`);
 
-  renderStepper(4,3);
+  renderStepper(4,4);
   const ciSteps = [];
 
   let ciFinished = false;
@@ -687,10 +1057,15 @@ async function runRemediation(approved){
   const finalCard = document.getElementById("finalCard");
   finalCard.style.display = "block";
   finalCard.innerHTML = `<div style="display:flex;align-items:center;gap:12px;"><i class="fa-solid fa-${ciFinished ? 'circle-check' : 'circle-exclamation'}" style="color:${ciFinished ? 'var(--green)' : 'var(--amber)'};font-size:22px;"></i><div><strong style="font-size:14.5px;">${ciFinished ? `${f.cve} demo pipeline passed` : `PR opened · CI verification pending`}</strong><div style="font-size:12.5px;color:var(--muted);margin-top:3px;">${ciFinished ? 'Build, tests, and demo rescan checks completed.' : 'The pull request remains open while GitHub Actions completes.'}</div></div></div><div id="metrics" style="display:flex;gap:28px;margin-top:16px;"></div>`;
-  document.getElementById("metrics").innerHTML = metricTile("Elapsed time", elapsed) + metricTile("Human touchpoints","1 approval") + metricTile("Lines changed",String(patchFiles.length));
+  document.getElementById("metrics").innerHTML = metricTile("Elapsed time", elapsed) + metricTile("Human touchpoints","2 approvals") + metricTile("Lines changed",String(patchFiles.length));
+  RUN.elapsed = elapsed;
+  RUN.ciPassed = ciFinished;
+  recordEvent("CI result", ciFinished ? "All GitHub Actions jobs passed" : "CI verification still pending");
+  showReportCard(ciFinished ? "Completed · pull request opened and CI passed" : "Pull request opened · CI verification pending");
 }
 
 function appendLog(log, type, text){
+  if (RUN) RUN.log.push({ at: nowIso(), type, text: plainText(text) });
   const colors = { cmd:"#8b93a7", ok:"#39c97a", info:"#5b8cff" };
   const prefix = { cmd:"$", ok:"✓", info:"›" };
   const row = document.createElement("div");
