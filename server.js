@@ -8,8 +8,13 @@ const PORT = Number(process.env.PORT || 8787);
 const OWNER = process.env.GITHUB_OWNER || 'kushal-bhattad';
 const TARGET_REPO = process.env.TARGET_REPO || '/Users/tamannamakkar/Desktop/code/java-order-service';
 
+// Only pages served from this machine may call the API (it can open real PRs with your GitHub token).
+const ALLOWED_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
 function json(res, status, body) {
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' });
+  const headers = { 'Content-Type': 'application/json', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Vary': 'Origin' };
+  if (res.requestOrigin && ALLOWED_ORIGIN.test(res.requestOrigin)) headers['Access-Control-Allow-Origin'] = res.requestOrigin;
+  res.writeHead(status, headers);
   res.end(JSON.stringify(body));
 }
 
@@ -72,6 +77,8 @@ function runCommand(command, args, cwd) {
 
 async function handler(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  res.requestOrigin = req.headers.origin;
+  if (req.headers.origin && !ALLOWED_ORIGIN.test(req.headers.origin)) return json(res, 403, { error: 'Origin not allowed' });
   if (req.method === 'OPTIONS') return json(res, 204, {});
 
   if (req.method === 'GET' && url.pathname === '/api/health') {
@@ -354,6 +361,6 @@ jobs:
   return existing;
 }
 
-http.createServer((req, res) => handler(req, res).catch(error => json(res, 500, { error: error.message }))).listen(PORT, () => {
+http.createServer((req, res) => handler(req, res).catch(error => json(res, 500, { error: error.message }))).listen(PORT, '127.0.0.1', () => {
   console.log(`AutoPatch API listening on http://localhost:${PORT}`);
 });

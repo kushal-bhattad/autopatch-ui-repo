@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AutoPatch — AI Vulnerability Remediation Prototype</title>
+<title>AI Remediation Agent</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <style>
   :root{
@@ -15,8 +15,154 @@
   body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;}
   @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
+<style>
+  /* ===== App shell ===== */
+  .shell{display:grid;grid-template-columns:244px 1fr;min-height:100vh;}
+  .side{position:sticky;top:0;height:100vh;background:#0d111b;border-right:1px solid var(--border);padding:18px 12px;display:flex;flex-direction:column;gap:4px;overflow:auto;}
+  .side .brandbox{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;}
+  .side .brandbox .logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:flex;align-items:center;justify-content:center;font-size:16px;flex:none;}
+  .side .brandbox b{display:block;font-size:14px;line-height:1.2;}
+  .side .brandbox small{color:var(--muted);font-size:11px;}
+  .navitem{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border-radius:9px;border:1px solid transparent;background:none;color:var(--muted);font:inherit;font-size:13.5px;text-align:left;cursor:pointer;}
+  .navitem i{width:18px;text-align:center;font-size:14px;}
+  .navitem:hover{background:var(--panel2);color:var(--text);}
+  .navitem.active{background:rgba(91,140,255,.12);border-color:rgba(91,140,255,.35);color:#fff;}
+  .navitem.active i{color:var(--accent);}
+  .navitem .pill-count{margin-left:auto;font-size:11px;background:var(--red);color:#fff;border-radius:999px;padding:1px 7px;}
+  .navsep{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:#5d667b;padding:14px 12px 4px;}
+  .side-foot{margin-top:auto;padding:12px 8px 0;border-top:1px solid var(--border);font-size:11.5px;color:var(--muted);display:flex;flex-direction:column;gap:6px;}
+  .content{min-width:0;}
+  .view{display:none;}
+  .view.active{display:block;}
+  .page{padding:26px 32px 48px;max-width:1500px;}
+  .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px;}
+  .page-head h2{margin:0 0 4px;font-size:22px;}
+  .page-head p{margin:0;color:var(--muted);font-size:13px;}
+  .live-badge{font-size:12px;color:#5fd68a;border:1px solid rgba(10,172,35,.45);background:rgba(10,172,35,.1);border-radius:999px;padding:4px 12px;display:inline-flex;align-items:center;gap:8px;}
+  .live-dot{width:8px;height:8px;border-radius:50%;background:#0aac23;animation:livepulse 1.6s infinite;}
+  @keyframes livepulse{0%{box-shadow:0 0 0 0 rgba(10,172,35,.6)}70%{box-shadow:0 0 0 8px rgba(10,172,35,0)}100%{box-shadow:0 0 0 0 rgba(10,172,35,0)}}
+  .demo-note{font-size:11.5px;color:var(--amber);border:1px solid rgba(232,169,58,.35);background:rgba(232,169,58,.08);border-radius:999px;padding:4px 12px;}
+  .gbtn{background:var(--panel2);border:1px solid var(--border);color:var(--text);padding:8px 14px;border-radius:9px;font:inherit;font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;}
+  .gbtn:hover{border-color:var(--accent);}
+  .gbtn.primary{background:var(--accent);border-color:var(--accent);color:#fff;}
+  .gbtn.danger:hover{border-color:var(--red);color:var(--red);}
+  .gbtn:disabled{opacity:.45;cursor:not-allowed;}
+
+  /* KPI tiles */
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-bottom:18px;}
+  .kpi{background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:16px 18px;position:relative;overflow:hidden;}
+  .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--kc,var(--accent));}
+  .kpi .lbl{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px;}
+  .kpi .val{font-size:30px;font-weight:700;margin-top:6px;line-height:1.1;}
+  .kpi .sub{font-size:11.5px;color:var(--muted);margin-top:4px;}
+  .kpi.bad{--kc:#dc3c3d;} .kpi.good{--kc:#0aac23;} .kpi.warn{--kc:#fbb315;}
+  .cgrid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px;}
+  .cc{background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:16px 18px;min-width:0;}
+  .cc h4{margin:0 0 2px;font-size:14px;} .cc .cap{font-size:12px;color:var(--muted);margin-bottom:12px;}
+  .span4{grid-column:span 4;} .span5{grid-column:span 5;} .span6{grid-column:span 6;} .span7{grid-column:span 7;} .span8{grid-column:span 8;} .span12{grid-column:span 12;}
+  @media (max-width:1100px){.span4,.span5,.span6,.span7,.span8{grid-column:span 12;} .shell{grid-template-columns:200px 1fr;}}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:6px;}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px;}
+  .viz text{fill:#8b93a7;font-size:11px;font-family:inherit;}
+  .viz .gl{stroke:#232a3a;stroke-width:1;}
+  .viz .mk{cursor:pointer;}
+  details.dt{margin-top:10px;font-size:12px;color:var(--muted);} details.dt summary{cursor:pointer;}
+  details.dt table{width:100%;border-collapse:collapse;margin-top:6px;} details.dt th,details.dt td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--border);font-weight:400;}
+  #vizTip{position:fixed;z-index:50;pointer-events:none;background:#0b0e14;border:1px solid #2c3550;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.5;box-shadow:0 8px 24px rgba(0,0,0,.5);display:none;max-width:260px;}
+
+  /* tables */
+  .tbl-wrap{background:var(--panel2);border:1px solid var(--border);border-radius:12px;overflow:auto;}
+  table.dtbl{width:100%;border-collapse:collapse;font-size:13px;}
+  table.dtbl th{position:sticky;top:0;background:#141a28;text-align:left;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding:11px 14px;border-bottom:1px solid var(--border);white-space:nowrap;}
+  table.dtbl th.sortable{cursor:pointer;} table.dtbl th.sortable:hover{color:var(--text);}
+  table.dtbl td{padding:11px 14px;border-bottom:1px solid #1b2231;vertical-align:middle;}
+  table.dtbl tr:last-child td{border-bottom:none;}
+  table.dtbl tbody tr:hover td{background:rgba(91,140,255,.05);}
+  .mono{font-family:var(--mono);font-size:12px;}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;padding:3px 10px;border-radius:999px;border:1px solid var(--border);white-space:nowrap;}
+  .sev-Critical{color:#ff8a8b;border-color:rgba(220,60,61,.5);background:rgba(220,60,61,.12);}
+  .sev-High{color:#f6a77c;border-color:rgba(241,138,89,.5);background:rgba(241,138,89,.12);}
+  .sev-Medium{color:#f3c75a;border-color:rgba(251,179,21,.45);background:rgba(251,179,21,.1);}
+  .sev-Low{color:#7fb4f5;border-color:rgba(51,140,237,.45);background:rgba(51,140,237,.1);}
+  .st-Open{color:#c9d3e6;} .st-In-progress{color:#7fb4f5;border-color:rgba(51,140,237,.45);} .st-PR-raised{color:#b7a6ff;border-color:rgba(152,135,239,.5);}
+  .st-Resolved{color:#5fd68a;border-color:rgba(10,172,35,.5);background:rgba(10,172,35,.1);} .st-Manual-review{color:#f3c75a;border-color:rgba(251,179,21,.45);} .st-Risk-accepted{color:#8b93a7;}
+  .sla-over{color:#ff8a8b;font-weight:600;} .sla-ok{color:var(--muted);} .sla-soon{color:#f3c75a;}
+  .filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;align-items:center;}
+  .filters input,.filters select,.fld input,.fld select{background:#0c1019;color:var(--text);border:1px solid var(--border);border-radius:9px;padding:8px 12px;font:inherit;font-size:13px;}
+  .filters input{min-width:240px;}
+  .avatar{width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:700;color:#fff;margin-right:8px;vertical-align:middle;}
+  .repo-link{color:var(--text);text-decoration:none;font-weight:600;}
+  .repo-link.gh{color:#8fb2ff;} .repo-link.gh:hover{text-decoration:underline;}
+  tr.repo-row.gh{cursor:pointer;}
+  .tag-target{color:#8fb2ff;border-color:rgba(91,140,255,.5);background:rgba(91,140,255,.1);}
+  .tag-demo{color:var(--muted);}
+  .switch{display:inline-flex;align-items:center;gap:10px;font-size:13px;cursor:pointer;user-select:none;}
+  .switch input{display:none;}
+  .switch .trk{width:40px;height:22px;border-radius:999px;background:#2a3246;position:relative;transition:.2s;}
+  .switch .trk::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#aab3c7;transition:.2s;}
+  .switch input:checked + .trk{background:var(--accent);} .switch input:checked + .trk::after{left:21px;background:#fff;}
+  .switch input:disabled + .trk{opacity:.5;}
+  #repoPop{position:fixed;z-index:60;background:#0b0e14;border:1px solid #2c3550;border-radius:12px;padding:14px 16px;width:300px;box-shadow:0 12px 32px rgba(0,0,0,.55);display:none;pointer-events:none;font-size:12.5px;}
+  #repoPop h5{margin:0 0 6px;font-size:14px;} #repoPop .row{display:flex;justify-content:space-between;gap:12px;padding:2px 0;color:var(--muted);} #repoPop .row b{color:var(--text);font-weight:500;}
+  #repoPop .go{margin-top:8px;padding-top:8px;border-top:1px solid var(--border);color:#8fb2ff;}
+  .modal-bg{position:fixed;inset:0;background:rgba(5,7,12,.7);z-index:80;display:none;align-items:center;justify-content:center;}
+  .modal-bg.open{display:flex;}
+  .modal{background:var(--panel2);border:1px solid var(--border);border-radius:14px;padding:22px;width:min(480px,92vw);}
+  .modal h4{margin:0 0 14px;font-size:16px;}
+  .fld{display:flex;flex-direction:column;gap:5px;margin-bottom:12px;font-size:12px;color:var(--muted);} .fld input,.fld select{width:100%;}
+  .modal .btns{display:flex;justify-content:flex-end;gap:10px;margin-top:8px;}
+
+  /* chat */
+  .chat{display:grid;grid-template-columns:1fr 280px;gap:14px;height:calc(100vh - 170px);min-height:480px;}
+  @media (max-width:1000px){.chat{grid-template-columns:1fr;}}
+  .chatbox{background:var(--panel2);border:1px solid var(--border);border-radius:12px;display:flex;flex-direction:column;min-height:0;}
+  .msgs{flex:1;overflow:auto;padding:18px;display:flex;flex-direction:column;gap:12px;}
+  .msg{max-width:78%;padding:10px 14px;border-radius:12px;font-size:13.5px;line-height:1.55;white-space:pre-wrap;}
+  .msg.bot{background:#1a2133;border:1px solid var(--border);align-self:flex-start;}
+  .msg.me{background:var(--accent);color:#fff;align-self:flex-end;}
+  .msg.bot b{color:#fff;}
+  .chatin{display:flex;gap:10px;padding:12px;border-top:1px solid var(--border);}
+  .chatin input{flex:1;background:#0c1019;border:1px solid var(--border);border-radius:10px;padding:11px 14px;color:var(--text);font:inherit;font-size:13.5px;}
+  .chips{display:flex;flex-direction:column;gap:8px;}
+  .chip{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:10px 12px;font:inherit;font-size:12.5px;text-align:left;cursor:pointer;}
+  .chip:hover{border-color:var(--accent);}
+
+  /* integrations / policies */
+  .igrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;}
+  .icard{background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:16px 18px;}
+  .icard .top{display:flex;align-items:center;gap:12px;margin-bottom:8px;}
+  .icard .ic{width:38px;height:38px;border-radius:10px;background:#1a2133;display:flex;align-items:center;justify-content:center;font-size:18px;}
+  .icard p{margin:0;color:var(--muted);font-size:12.5px;}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;}
+  .prow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid #1b2231;}
+  .prow:last-child{border-bottom:none;} .prow small{display:block;color:var(--muted);font-size:12px;margin-top:2px;}
+  .remediate-wrap .layout{min-height:calc(100vh - 150px);}
+</style>
 </head>
 <body>
+<div class="shell">
+<aside class="side">
+  <div class="brandbox">
+    <div class="logo"><i class="fa-solid fa-shield-halved"></i></div>
+    <div><b>AI Remediation Agent</b><small>Vulnerability remediation</small></div>
+  </div>
+  <button class="navitem" data-view="dashboard"><i class="fa-solid fa-gauge-high"></i> Dashboard</button>
+  <button class="navitem" data-view="remediate"><i class="fa-solid fa-screwdriver-wrench"></i> Remediate CVEs</button>
+  <button class="navitem" data-view="register"><i class="fa-solid fa-table-list"></i> CVE Register <span class="pill-count" id="navOverdue" title="Overdue CVEs"></span></button>
+  <div class="navsep">Workspace</div>
+  <button class="navitem" data-view="users"><i class="fa-solid fa-users-gear"></i> User Management</button>
+  <button class="navitem" data-view="assistant"><i class="fa-solid fa-robot"></i> AI Assistant</button>
+  <button class="navitem" data-view="audit"><i class="fa-solid fa-clock-rotate-left"></i> Audit Log</button>
+  <div class="navsep">Configuration</div>
+  <button class="navitem" data-view="integrations"><i class="fa-solid fa-plug"></i> Integrations</button>
+  <button class="navitem" data-view="policies"><i class="fa-solid fa-scale-balanced"></i> Policies &amp; SLA</button>
+  <div class="side-foot">
+    <span id="sideApi"><span class="dot" style="background:var(--amber)"></span>Checking automation API</span>
+    <span><i class="fa-regular fa-user"></i> Demo user · Prototype build</span>
+  </div>
+</aside>
+<main class="content">
+<section class="view remediate-wrap" id="view-remediate">
 
 <style>
   .topbar{display:flex;align-items:center;justify-content:space-between;padding:16px 28px;border-bottom:1px solid var(--border);background:linear-gradient(180deg,#0e1220,#0b0e14);}
@@ -30,7 +176,7 @@
 <div class="topbar">
   <div class="brand">
     <div class="logo"><i class="fa-solid fa-shield-halved"></i></div>
-    <div><h1>AutoPatch <span style="color:var(--muted);font-weight:400;">· Remediation Orchestrator</span></h1>
+    <div><h1>Remediate CVEs <span style="color:var(--muted);font-weight:400;">· AI Remediation Agent</span></h1>
     <span>Prototype — Qualys/ServiceNow → Repo match → Patch → PR → CI verify</span></div>
   </div>
   <div class="topbar-right">
@@ -216,6 +362,105 @@
 
   </div>
 </div>
+
+</section>
+
+<section class="view" id="view-dashboard"><div class="page">
+  <div class="page-head">
+    <div><h2>Dashboard</h2><p>Vulnerability posture, SLA performance and what the agent has remediated.</p></div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <div class="cgrid">
+    <div class="cc span8"><h4>Opened vs resolved</h4><div class="cap">Vulnerabilities per week, last 12 weeks</div><div id="chTrend"></div></div>
+    <div class="cc span4"><h4>Open by severity</h4><div class="cap">Unresolved vulnerabilities right now</div><div id="chSev"></div></div>
+    <div class="cc span6"><h4>Overdue vs within SLA</h4><div class="cap">Open vulnerabilities by severity, against the SLA clock</div><div id="chSla"></div></div>
+    <div class="cc span6"><h4>Open vulnerabilities by repository</h4><div class="cap">Top repositories by unresolved findings</div><div id="chRepo"></div></div>
+    <div class="cc span6"><h4>Remediation pipeline</h4><div class="cap">All tracked vulnerabilities by current status</div><div id="chStatus"></div></div>
+    <div class="cc span6"><h4>Average days to resolve</h4><div class="cap">Share of the SLA clock used, by severity. The dashed line is 100% (the deadline)</div><div id="chMttr"></div></div>
+  </div>
+</div></section>
+
+<section class="view" id="view-register"><div class="page">
+  <div class="page-head">
+    <div><h2>CVE Register</h2><p>Every tracked vulnerability with its status and SLA. Updated automatically when a remediation run finishes.</p></div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><button class="gbtn" id="csvBtn"><i class="fa-solid fa-file-csv"></i> Export CSV</button></div>
+  </div>
+  <div class="filters">
+    <input id="rgSearch" placeholder="Search CVE, package, repo…">
+    <select id="rgSev"><option value="">All severities</option><option>Critical</option><option>High</option><option>Medium</option><option>Low</option></select>
+    <select id="rgStatus"><option value="">All statuses</option><option>Open</option><option>In progress</option><option>PR raised</option><option>Manual review</option><option>Resolved</option><option>Risk accepted</option></select>
+    <select id="rgRepo"><option value="">All repositories</option></select>
+    <label class="switch"><input type="checkbox" id="rgOverdue"><span class="trk"></span> Overdue only</label>
+    <span id="rgCount" style="color:var(--muted);font-size:12.5px;margin-left:auto;"></span>
+  </div>
+  <div class="tbl-wrap"><table class="dtbl" id="rgTable"></table></div>
+</div></section>
+
+<section class="view" id="view-users"><div class="page">
+  <div class="page-head">
+    <div><h2>User Management</h2><p>Repositories under remediation, with the developer and tech lead who own them. Hover a target repo for details, click to open it on GitHub.</p></div>
+    <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
+      <button class="gbtn" id="addRepoBtn" style="display:none;"><i class="fa-solid fa-plus"></i> Add repository</button>
+      <button class="gbtn" id="resetRepoBtn" style="display:none;"><i class="fa-solid fa-rotate-left"></i> Reset demo data</button>
+      <label class="switch" title="Admins can edit names, owners and repositories"><input type="checkbox" id="adminToggle"><span class="trk"></span> <span><i class="fa-solid fa-user-shield"></i> Admin mode</span></label>
+    </div>
+  </div>
+  <div class="tbl-wrap"><table class="dtbl" id="usrTable"></table></div>
+  <p style="color:var(--muted);font-size:12px;margin-top:12px;"><span class="pill tag-target">Remediation target</span> repos are the three live GitHub repositories the agent can patch. <span class="pill tag-demo">Demo</span> repos are placeholders and have no GitHub link.</p>
+</div></section>
+
+<section class="view" id="view-assistant"><div class="page">
+  <div class="page-head">
+    <div><h2>AI Assistant</h2><p>Ask about vulnerabilities, SLAs, owners and how remediation works.</p></div>
+  </div>
+  <div class="chat">
+    <div class="chatbox"><div class="msgs" id="msgs"></div>
+      <form class="chatin" id="chatForm"><input id="chatInput" autocomplete="off" placeholder="e.g. How many critical CVEs are overdue?"><button class="gbtn primary" type="submit"><i class="fa-solid fa-paper-plane"></i> Send</button></form>
+    </div>
+    <div class="chips" id="chips"></div>
+  </div>
+</div></section>
+
+<section class="view" id="view-audit"><div class="page">
+  <div class="page-head">
+    <div><h2>Audit Log</h2><p>Who or what did what. Runs you complete in Remediate CVEs are added here.</p></div>
+    <span class="live-badge"><span class="live-dot"></span> Live</span>
+  </div>
+  <div class="tbl-wrap"><table class="dtbl" id="auditTable"></table></div>
+</div></section>
+
+<section class="view" id="view-integrations"><div class="page">
+  <div class="page-head">
+    <div><h2>Integrations</h2><p>Systems the agent reads from and writes to.</p></div>
+  </div>
+  <div class="igrid" id="igrid"></div>
+</div></section>
+
+<section class="view" id="view-policies"><div class="page">
+  <div class="page-head">
+    <div><h2>Policies &amp; SLA</h2><p>Remediation deadlines and the guardrails the agent follows.</p></div>
+  </div>
+  <div class="cgrid">
+    <div class="cc span5"><h4>Remediation SLA</h4><div class="cap">Days allowed from detection to resolution</div><div id="slaTable"></div></div>
+    <div class="cc span7"><h4>Agent guardrails</h4><div class="cap">Human approval gates are always on</div><div id="guardrails"></div></div>
+  </div>
+</div></section>
+
+</main>
+</div>
+
+<div id="vizTip"></div>
+<div id="repoPop"></div>
+<div class="modal-bg" id="repoModal"><div class="modal">
+  <h4 id="rmTitle">Edit repository</h4>
+  <div class="fld">Repository name<input id="rmName"></div>
+  <div class="fld">Developer<input id="rmDev"></div>
+  <div class="fld">Tech lead<input id="rmLead"></div>
+  <div class="fld">Team<input id="rmTeam"></div>
+  <div class="fld">Language<input id="rmLang"></div>
+  <div class="fld">Business criticality<select id="rmCrit"><option>Critical</option><option>High</option><option>Medium</option><option>Low</option></select></div>
+  <div class="btns"><button class="gbtn" id="rmCancel">Cancel</button><button class="gbtn primary" id="rmSave">Save</button></div>
+</div></div>
 
 <script>
 /* ---------- static demo data ---------- */
@@ -755,8 +1000,10 @@ function newRun(parsed){
   recordEvent("Ticket ingested", `${tk.number || "unknown ticket"} · ${f.cve || "no CVE"}`);
 }
 
-function recordEvent(label, detail){
-  if (RUN) RUN.timeline.push({ at: nowIso(), label, detail: detail || "" });
+function recordEvent(label, detail, link){
+  if (!RUN) return;
+  RUN.timeline.push({ at: nowIso(), label, detail: detail || "" });
+  if (window.AP_audit) { try { window.AP_audit(label, detail || "", link || ""); } catch (_) {} }
 }
 
 function plainText(html){
@@ -792,7 +1039,7 @@ function downloadFile(name, mime, content){
 function reportBaseName(){
   const tk = (RUN.ticket && RUN.ticket.ticket) || {};
   const f = (RUN.ticket && RUN.ticket.finding) || {};
-  return `autopatch-report-${safeName(tk.number)}-${safeName(f.cve)}`;
+  return `ai-remediation-report-${safeName(tk.number)}-${safeName(f.cve)}`;
 }
 
 function showReportCard(outcome){
@@ -804,6 +1051,7 @@ function showReportCard(outcome){
     RUN.elapsed = ms < 60000 ? `${Math.round(ms / 1000)}s` : `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s`;
   }
   recordEvent("Run finished", outcome);
+  if (window.AP_onRunFinished) { try { window.AP_onRunFinished(RUN); } catch (_) {} }
   const card = document.getElementById("reportCard");
   card.style.display = "block";
   document.getElementById("reportOutcome").textContent = outcome;
@@ -853,7 +1101,7 @@ function buildReportHtml(){
     : "<p>No advisory check was recorded.</p>";
 
   return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"><title>AutoPatch report ${esc(tk.number)} ${esc(f.cve)}</title>
+<html lang="en"><head><meta charset="UTF-8"><title>AI Remediation Agent report ${esc(tk.number)} ${esc(f.cve)}</title>
 <style>
   body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1b2333;max-width:960px;margin:32px auto;padding:0 20px;line-height:1.5;}
   h1{font-size:24px;margin:0 0 4px;} h2{font-size:16px;margin:30px 0 10px;border-bottom:2px solid #e3e8f2;padding-bottom:6px;}
@@ -866,7 +1114,7 @@ function buildReportHtml(){
   .ok{color:#17803d;font-weight:600;} .log{background:#0f1420;color:#d8e0f0;padding:12px;border-radius:8px;} .log div{padding:1px 0;}
   .note{font-size:12.5px;color:#667089;} @media print{body{margin:0;}}
 </style></head><body>
-<h1>AutoPatch remediation report</h1>
+<h1>AI Remediation Agent: remediation report</h1>
 <div class="sub">Generated ${esc(fmtTime(nowIso()))} · run started ${esc(fmtTime(r.startedAt))}${r.elapsed ? " · elapsed " + esc(r.elapsed) : ""}</div>
 <div class="banner"><b>Outcome:</b> ${esc(r.outcome || "In progress")}</div>
 
@@ -970,6 +1218,7 @@ async function runRemediation(approved){
 
   const branch = realPr.branch;
   RUN.pr = realPr;
+  recordEvent("Pull request raised", `#${realPr.pr.number} · ${realPr.pr.title || ""}`, realPr.pr.url);
   recordEvent("Branch created", branch);
   appendLog(log, "ok", `Fresh branch created: ${branch}`);
   await sleep(700);
@@ -1110,6 +1359,572 @@ function liveJobDuration(job){
   const seconds = Math.max(0, Math.round((new Date(job.completed_at)-new Date(job.started_at))/1000));
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds/60)}m ${seconds%60}s`;
 }
+</script>
+<script>
+/* ===================== AI Remediation Agent shell ===================== */
+(function(){
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const esc2 = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const store = {
+  get(k, d){ try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (_) { return d; } },
+  set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} },
+  del(k){ try { localStorage.removeItem(k); } catch (_) {} }
+};
+const DAY = 86400000;
+const TODAY = new Date(); TODAY.setHours(12, 0, 0, 0);
+const ago = (n) => new Date(TODAY.getTime() - n * DAY);
+const fmtD = (d) => d ? d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—";
+const SEVS = ["Critical", "High", "Medium", "Low"];
+const SLA = { Critical: 7, High: 30, Medium: 90, Low: 180 };
+const SEV_COLOR = { Critical: "#dc3c3d", High: "#f18a59", Medium: "#fbb315", Low: "#338ced" };
+const STATUSES = ["Open", "In progress", "PR raised", "Manual review", "Resolved", "Risk accepted"];
+const C_OPEN = "#e76624", C_RES = "#338ced", C_OVER = "#dc3c3d", C_OK = "#338ced";
+
+/* ---------- repositories ---------- */
+const DEFAULT_REPOS = [
+  { id: "java-order-service", name: "java-order-service", gh: "kushal-bhattad/java-order-service", lang: "Java", dev: "Rohan Mehta", lead: "Priya Nair", team: "Orders", crit: "High" },
+  { id: "inventory-service", name: "inventory-service", gh: "kushal-bhattad/inventory-service", lang: "Node.js", dev: "Ananya Iyer", lead: "Daniel Cho", team: "Supply Chain", crit: "High" },
+  { id: "billing-api", name: "billing-api", gh: "kushal-bhattad/billing-api", lang: "Python", dev: "Marcus Webb", lead: "Sofia Alvarez", team: "Finance Platform", crit: "Critical" },
+  { id: "edge-gateway", name: "edge-gateway", gh: null, lang: "Go", dev: "Liam O'Connor", lead: "Hannah Brooks", team: "Network", crit: "Critical" },
+  { id: "reporting-service", name: "reporting-service", gh: null, lang: "Python", dev: "Meera Pillai", lead: "Daniel Cho", team: "Analytics", crit: "Medium" },
+  { id: "customer-portal", name: "customer-portal", gh: null, lang: "Node.js", dev: "Jack Turner", lead: "Priya Nair", team: "Digital", crit: "High" },
+  { id: "payments-gateway", name: "payments-gateway", gh: null, lang: "Java", dev: "Elena Petrova", lead: "Sofia Alvarez", team: "Finance Platform", crit: "Critical" },
+  { id: "auth-service", name: "auth-service", gh: null, lang: "Node.js", dev: "Omar Haddad", lead: "Hannah Brooks", team: "Identity", crit: "Critical" },
+  { id: "notification-worker", name: "notification-worker", gh: null, lang: "Node.js", dev: "Chloe Martin", lead: "Daniel Cho", team: "Messaging", crit: "Low" },
+  { id: "data-pipeline", name: "data-pipeline", gh: null, lang: "Python", dev: "Ravi Kulkarni", lead: "Hannah Brooks", team: "Data Eng", crit: "Medium" }
+];
+let REPOS = store.get("ap_repos", null) || JSON.parse(JSON.stringify(DEFAULT_REPOS));
+const repoById = (id) => REPOS.find(r => r.id === id);
+const repoName = (id) => (repoById(id) || { name: id }).name;
+const initials = (n) => n.split(/\s+/).map(x => x[0]).slice(0, 2).join("").toUpperCase();
+const hue = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+
+/* ---------- CVE register (dummy) ---------- */
+// [cve, package, severity, cvss, repoId, status, openedDaysAgo, resolvedDaysAgo]
+const RAW = [
+  ["CVE-2026-114938", "OpenJDK 21 (Java4Shell, demo)", "Critical", 9.8, "java-order-service", "Open", 3, null],
+  ["CVE-2021-44228", "log4j-core 2.14.1", "Critical", 10.0, "java-order-service", "Resolved", 80, 74],
+  ["CVE-2022-22965", "spring-beans 5.3.17", "Critical", 9.8, "payments-gateway", "Resolved", 70, 58],
+  ["CVE-2022-42889", "commons-text 1.9", "Critical", 9.8, "payments-gateway", "PR raised", 6, null],
+  ["CVE-2020-8203", "lodash 4.17.15", "High", 7.4, "inventory-service", "Open", 9, null],
+  ["CVE-2021-23337", "lodash 4.17.20", "High", 7.2, "customer-portal", "Resolved", 60, 52],
+  ["CVE-2019-10744", "lodash 4.17.11", "Critical", 9.1, "customer-portal", "Resolved", 84, 82],
+  ["CVE-2020-14343", "PyYAML 5.3.1", "Critical", 9.8, "billing-api", "In progress", 12, null],
+  ["CVE-2020-1747", "PyYAML 5.3", "Critical", 9.8, "data-pipeline", "Resolved", 77, 70],
+  ["CVE-2022-25883", "semver 7.3.7", "High", 7.5, "edge-gateway", "Open", 45, null],
+  ["CVE-2021-3749", "axios 0.21.1", "High", 7.5, "reporting-service", "Resolved", 50, 41],
+  ["CVE-2022-24999", "qs 6.5.2", "High", 7.5, "inventory-service", "Resolved", 40, 5],
+  ["CVE-2021-44906", "minimist 1.2.5", "Critical", 9.8, "auth-service", "Resolved", 66, 64],
+  ["CVE-2022-0235", "node-fetch 2.6.6", "High", 8.8, "notification-worker", "PR raised", 20, null],
+  ["CVE-2023-44487", "netty-codec-http2 4.1.93", "High", 7.5, "edge-gateway", "In progress", 33, null],
+  ["CVE-2022-31129", "moment 2.29.3", "High", 7.5, "customer-portal", "Resolved", 30, 24],
+  ["CVE-2023-26136", "tough-cookie 4.0.0", "Medium", 6.5, "auth-service", "Open", 80, null],
+  ["CVE-2022-23529", "jsonwebtoken 8.5.1", "High", 7.6, "auth-service", "Resolved", 22, 15],
+  ["CVE-2021-33503", "urllib3 1.26.4", "High", 7.5, "data-pipeline", "Resolved", 58, 20],
+  ["CVE-2023-32681", "requests 2.30.0", "Medium", 6.1, "billing-api", "Resolved", 28, 20],
+  ["CVE-2022-40897", "setuptools 59.6", "Medium", 5.9, "data-pipeline", "Open", 55, null],
+  ["CVE-2026-99999", "acme-legacy-parser 2.1.0 (DEMO / UNVERIFIED)", "High", 8.1, "reporting-service", "Manual review", 14, null],
+  ["CVE-2022-46175", "json5 2.2.1", "High", 7.1, "edge-gateway", "Resolved", 18, 11],
+  ["CVE-2022-37601", "loader-utils 1.4.0", "Critical", 9.8, "customer-portal", "Resolved", 44, 40],
+  ["CVE-2023-28155", "request 2.88.2", "Medium", 6.5, "notification-worker", "Risk accepted", 75, null],
+  ["CVE-2020-7774", "y18n 4.0.0", "High", 7.3, "reporting-service", "Resolved", 38, 36],
+  ["CVE-2022-3171", "protobuf-java 3.19.4", "High", 7.5, "payments-gateway", "Open", 38, null],
+  ["CVE-2023-2976", "guava 31.1", "Medium", 5.5, "java-order-service", "Resolved", 26, 19],
+  ["CVE-2020-8116", "dot-prop 4.2.0", "Low", 3.7, "inventory-service", "Open", 15, null],
+  ["CVE-2019-20149", "kind-of 6.0.2", "Low", 3.1, "data-pipeline", "Resolved", 10, 4],
+  ["CVE-2022-29217", "pyjwt 2.3.0", "High", 7.5, "auth-service", "Open", 5, null]
+];
+const SAMPLE_BTN = { "CVE-2020-8203": 1, "CVE-2020-14343": 2, "CVE-2026-114938": 3, "CVE-2026-99999": 4 };
+
+function loadCves(){
+  const ov = store.get("ap_cve_overrides", {});
+  return RAW.map(r => {
+    const o = ov[r[0]] || {};
+    const status = o.status || r[5];
+    const opened = ago(r[6]);
+    let resolved = r[7] != null ? ago(r[7]) : null;
+    if (o.status === "Resolved") resolved = o.resolvedAt ? new Date(o.resolvedAt) : TODAY;
+    if (status !== "Resolved") resolved = null;
+    const due = new Date(opened.getTime() + SLA[r[2]] * DAY);
+    return { cve: r[0], pkg: r[1], sev: r[2], cvss: r[3], repo: r[4], status, opened, resolved, due };
+  });
+}
+let CVES = loadCves();
+const isOpen = (c) => c.status !== "Resolved" && c.status !== "Risk accepted";
+const daysLate = (c) => Math.floor((TODAY - c.due) / DAY);
+const isOverdue = (c) => isOpen(c) && daysLate(c) > 0;
+
+/* ---------- audit log ---------- */
+const SEED_AUDIT = [
+  [2, "AI agent", "Raised pull request", "payments-gateway · CVE-2022-42889"],
+  [3, "Priya Nair", "Approved patch", "java-order-service · CVE-2023-2976"],
+  [5, "AI agent", "Checked JFrog for fixed artifact", "inventory-service · lodash 4.17.21 found"],
+  [6, "Sofia Alvarez", "Approved raising PR", "billing-api · CVE-2023-32681"],
+  [8, "AI agent", "Routed to AppSec manual review", "reporting-service · CVE-2026-99999 (no fixed artifact)"],
+  [11, "Hannah Brooks", "Risk accepted", "notification-worker · CVE-2023-28155"],
+  [14, "AI agent", "CI passed, marked resolved", "edge-gateway · CVE-2022-46175"],
+  [18, "Admin", "Edited repository owner", "reporting-service · tech lead changed"],
+  [21, "AI agent", "Ingested Qualys finding", "auth-service · CVE-2022-29217"]
+];
+function auditRows(){
+  const live = store.get("ap_audit", []).map(a => ({ at: new Date(a.at), who: a.who, what: a.what, target: a.target, link: a.link }));
+  const seeded = SEED_AUDIT.map(a => ({ at: new Date(TODAY.getTime() - a[0] * 3600000 * 5), who: a[1], what: a[2], target: a[3] }));
+  return live.concat(seeded).sort((a, b) => b.at - a.at);
+}
+function addAudit(who, what, target, link){
+  const l = store.get("ap_audit", []);
+  l.unshift({ at: new Date().toISOString(), who, what, target, link: link || "" });
+  store.set("ap_audit", l.slice(0, 300));
+  if ($("view-audit").classList.contains("active")) renderAudit();
+}
+const HUMAN_EVENTS = /^(Developer review|PR approval|Manual review)/;
+window.AP_audit = function(label, detail, link){
+  const r = (typeof RUN !== "undefined" && RUN) ? RUN : null;
+  const cve = r && r.ticket && r.ticket.finding ? r.ticket.finding.cve : "";
+  const repo = r && r.repo ? r.repo.name : "";
+  const ctx = [repo, cve].filter(Boolean).join(" · ");
+  addAudit(HUMAN_EVENTS.test(label) ? "Developer" : "AI agent", label, (ctx ? ctx + " — " : "") + detail, link);
+};
+window.addEventListener("storage", (e) => { if (e.key === "ap_audit" && $("view-audit").classList.contains("active")) renderAudit(); });
+
+/* ---------- navigation ---------- */
+const VIEWS = ["dashboard", "remediate", "register", "users", "assistant", "audit", "integrations", "policies"];
+function go(view){
+  if (!VIEWS.includes(view)) view = "dashboard";
+  const curView = document.querySelector(".view.active");
+  if (view === "remediate" && curView && curView.id !== "view-remediate" && typeof RUN !== "undefined" && RUN && RUN.finishedAt) {
+    try { history.replaceState(null, "", "#remediate"); } catch (_) {}
+    location.reload(); return;   // previous run is finished: start with a clean screen
+  }
+  VIEWS.forEach(v => $("view-" + v).classList.toggle("active", v === view));
+  document.querySelectorAll(".navitem").forEach(b => b.classList.toggle("active", b.dataset.view === view));
+  try { history.replaceState(null, "", "#" + view); } catch (_) {}
+  CVES = loadCves();
+  ({ dashboard: renderDashboard, register: renderRegister, users: renderUsers, audit: renderAudit, integrations: renderIntegrations, policies: renderPolicies, assistant: initChat }[view] || (() => {}))();
+  updateNavBadge();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll(".navitem").forEach(b => b.onclick = () => go(b.dataset.view));
+window.AP_go = go;
+function updateNavBadge(){
+  const n = CVES.filter(isOverdue).length;
+  $("navOverdue").textContent = n || "";
+  $("navOverdue").style.display = n ? "" : "none";
+}
+
+/* ---------- tooltip ---------- */
+const tip = $("vizTip");
+document.addEventListener("mousemove", (e) => {
+  const t = e.target.closest && e.target.closest("[data-tip]");
+  if (!t) { tip.style.display = "none"; return; }
+  tip.innerHTML = t.getAttribute("data-tip");
+  tip.style.display = "block";
+  const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 10);
+  tip.style.left = x + "px"; tip.style.top = (e.clientY + 14) + "px";
+});
+
+/* ---------- chart helpers (plain SVG) ---------- */
+function niceMax(v){ if (v <= 5) return 5; const p = Math.pow(10, Math.floor(Math.log10(v))); return Math.ceil(v / p) * p; }
+function dataTable(head, rows){
+  return `<details class="dt"><summary>View as table</summary><table><tr>${head.map(h => `<th>${esc2(h)}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${esc2(c)}</td>`).join("")}</tr>`).join("")}</table></details>`;
+}
+function legend(items){ return `<div class="legend">${items.map(i => `<span><i style="background:${i[1]}"></i>${esc2(i[0])}</span>`).join("")}</div>`; }
+
+function lineChart(labels, series){ // series: [{name,color,vals}]
+  const W = 760, H = 250, L = 34, R = 20, T = 14, B = 30;
+  const max = niceMax(Math.max(1, ...series.flatMap(s => s.vals)));
+  const x = (i) => L + (W - L - R) * (i / (labels.length - 1));
+  const y = (v) => T + (H - T - B) * (1 - v / max);
+  let g = "";
+  for (let i = 0; i <= 5; i++) { const v = max * i / 5; g += `<line class="gl" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${Math.round(v)}</text>`; }
+  labels.forEach((l, i) => { if (i % 2 === 0 || i === labels.length - 1) g += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${esc2(l)}</text>`; });
+  let lines = "", dots = "";
+  series.forEach(s => {
+    lines += `<polyline fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" points="${s.vals.map((v, i) => x(i) + "," + y(v)).join(" ")}"/>`;
+    const li = s.vals.length - 1;
+    lines += `<text x="${x(li) - 6}" y="${y(s.vals[li]) + (s.name === series[0].name ? -9 : 16)}" text-anchor="end" style="fill:#e7ebf3;font-weight:600">${esc2(s.name)}</text>`;
+  });
+  // per-week hover columns showing both series
+  const bw = (W - L - R) / (labels.length - 1);
+  labels.forEach((l, i) => {
+    const tipHtml = `<b>Week of ${esc2(l)}</b><br>` + series.map(s => `<span style="color:${s.color}">●</span> ${esc2(s.name)}: <b>${s.vals[i]}</b>`).join("<br>");
+    dots += `<rect class="mk" x="${x(i) - bw / 2}" y="${T}" width="${bw}" height="${H - T - B}" fill="transparent" data-tip="${esc2(tipHtml)}"/>`;
+    series.forEach(s => dots += `<circle cx="${x(i)}" cy="${y(s.vals[i])}" r="3.5" fill="${s.color}" stroke="#161b27" stroke-width="2" pointer-events="none"/>`);
+  });
+  return `<svg class="viz" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Line chart of opened versus resolved vulnerabilities per week">${g}${lines}${dots}</svg>`;
+}
+
+function donut(parts){ // parts: [{name,color,v}]
+  const total = parts.reduce((a, p) => a + p.v, 0) || 1;
+  const S = 190, cx = 95, cy = 95, r = 70, sw = 26;
+  let a0 = -Math.PI / 2, arcs = "";
+  parts.filter(p => p.v > 0).forEach(p => {
+    const a1 = a0 + (p.v / total) * Math.PI * 2 - 0.035;
+    const large = (a1 - a0) > Math.PI ? 1 : 0;
+    const pt = (a) => `${cx + r * Math.cos(a)} ${cy + r * Math.sin(a)}`;
+    arcs += `<path class="mk" d="M ${pt(a0)} A ${r} ${r} 0 ${large} 1 ${pt(a1)}" fill="none" stroke="${p.color}" stroke-width="${sw}" data-tip="<b>${esc2(p.name)}</b><br>${p.v} open (${Math.round(p.v / total * 100)}%)"/>`;
+    a0 = a1 + 0.035;
+  });
+  const center = `<text x="${cx}" y="${cy + 4}" text-anchor="middle" style="fill:#e7ebf3;font-size:26px;font-weight:700">${total === 1 && !parts.some(p => p.v) ? 0 : parts.reduce((a, p) => a + p.v, 0)}</text><text x="${cx}" y="${cy + 22}" text-anchor="middle">open</text>`;
+  return `<div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;justify-content:center;"><svg class="viz" viewBox="0 0 ${S} ${S}" width="190" height="190" role="img" aria-label="Donut chart of open vulnerabilities by severity">${arcs}${center}</svg><div style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;">${parts.map(p => `<span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${p.color};margin-right:8px"></i>${esc2(p.name)} <b style="color:#e7ebf3;margin-left:4px">${p.v}</b></span>`).join("")}</div></div>`;
+}
+
+function hbars(rows, opts){ // rows: [{label,v,color,tip,marker}]
+  opts = opts || {};
+  const W = 520, rowH = 30, L = opts.labelW || 130, R = 40, T = 4;
+  const max = opts.max || niceMax(Math.max(1, ...rows.map(r => Math.max(r.v, r.marker || 0))));
+  const H = T + rows.length * rowH + 4;
+  let s = "";
+  rows.forEach((r, i) => {
+    const y0 = T + i * rowH, bw = Math.max(0, (W - L - R) * r.v / max);
+    if (r.marker != null) { const mx = L + (W - L - R) * r.marker / max; s += `<line x1="${mx}" x2="${mx}" y1="${y0 + 2}" y2="${y0 + 26}" stroke="#e7ebf3" stroke-width="2" stroke-dasharray="3 2"/>`; }
+    s += `<text x="${L - 10}" y="${y0 + 18}" text-anchor="end" style="fill:#c9d3e6">${esc2(r.label)}</text>`;
+    s += `<path class="mk" d="M ${L} ${y0 + 5} h ${Math.max(bw - 4, 0)} a 4 4 0 0 1 4 4 v 8 a 4 4 0 0 1 -4 4 h ${-Math.max(bw - 4, 0)} z" fill="${r.color}" data-tip="${esc2(r.tip || (r.label + ": " + r.v))}"/>`;
+    s += `<text x="${L + bw + 8}" y="${y0 + 18}" style="fill:#e7ebf3;font-weight:600;paint-order:stroke;stroke:#161b27;stroke-width:5px;stroke-linejoin:round">${esc2(r.text != null ? r.text : r.v)}</text>`;
+  });
+  return `<svg class="viz" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc2(opts.aria || "Bar chart")}">${s}</svg>`;
+}
+
+function stackedHbars(rows){ // rows: [{label, over, ok}]
+  const W = 560, rowH = 34, L = 104, R = 170, T = 4;
+  const max = niceMax(Math.max(1, ...rows.map(r => r.over + r.ok)));
+  const H = T + rows.length * rowH + 4;
+  let s = "";
+  rows.forEach((r, i) => {
+    const y0 = T + i * rowH, sc = (W - L - R) / max;
+    const wO = r.over * sc, wK = r.ok * sc;
+    s += `<text x="${L - 10}" y="${y0 + 20}" text-anchor="end" style="fill:#c9d3e6">${esc2(r.label)}</text>`;
+    if (wO > 0) s += `<rect class="mk" x="${L}" y="${y0 + 6}" width="${Math.max(wO - 1, 0)}" height="18" rx="3" fill="${C_OVER}" data-tip="<b>${esc2(r.label)}</b><br>Overdue: <b>${r.over}</b>"/>`;
+    if (wK > 0) s += `<rect class="mk" x="${L + wO + 1}" y="${y0 + 6}" width="${Math.max(wK - 1, 0)}" height="18" rx="3" fill="${C_OK}" data-tip="<b>${esc2(r.label)}</b><br>Within SLA: <b>${r.ok}</b>"/>`;
+    s += `<text x="${L + wO + wK + 8}" y="${y0 + 20}" style="fill:#e7ebf3;font-weight:600">${r.over ? "▲ " + r.over + " overdue" : ""}${r.over && r.ok ? " · " : ""}${r.ok ? r.ok + " on track" : ""}${!r.over && !r.ok ? "0" : ""}</text>`;
+  });
+  return `<svg class="viz" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Stacked bars of overdue and within-SLA open vulnerabilities by severity">${s}</svg>`;
+}
+
+/* ---------- dashboard ---------- */
+function renderDashboard(){
+  const open = CVES.filter(isOpen), over = open.filter(isOverdue);
+  const res30 = CVES.filter(c => c.status === "Resolved" && c.resolved && (TODAY - c.resolved) <= 30 * DAY);
+  const resAll = CVES.filter(c => c.status === "Resolved" && c.resolved);
+  const mttr = resAll.length ? resAll.reduce((a, c) => a + (c.resolved - c.opened) / DAY, 0) / resAll.length : 0;
+  const prs = CVES.filter(c => c.status === "PR raised" || c.status === "Resolved").length;
+  const slaOk = resAll.length ? Math.round(resAll.filter(c => c.resolved <= c.due).length / resAll.length * 100) : 0;
+  const crit = open.filter(c => c.sev === "Critical").length;
+  const kp = (cls, icon, lbl, val, sub) => `<div class="kpi ${cls}"><div class="lbl"><i class="${icon}"></i> ${lbl}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
+  $("kpis").innerHTML =
+    kp("", "fa-solid fa-bug", "Open vulnerabilities", open.length, `${crit} critical`) +
+    kp("bad", "fa-solid fa-triangle-exclamation", "Overdue vs SLA", over.length, over.length ? `Oldest is ${Math.max(...over.map(daysLate))} days late` : "Nothing overdue") +
+    kp("good", "fa-solid fa-circle-check", "Resolved, last 30 days", res30.length, `${resAll.length} resolved in total`) +
+    kp("", "fa-solid fa-stopwatch", "Avg. days to resolve", mttr.toFixed(1), `${slaOk}% resolved within SLA`) +
+    kp("warn", "fa-solid fa-code-pull-request", "Fixes delivered by the agent", prs, "PRs raised or merged");
+
+  // weekly trend: 12 weeks ending this week
+  const labels = [], opened = [], resolved = [];
+  for (let w = 11; w >= 0; w--) {
+    const end = new Date(TODAY.getTime() - w * 7 * DAY), start = new Date(end.getTime() - 7 * DAY);
+    labels.push(end.toLocaleDateString(undefined, { month: "short", day: "numeric" }));
+    opened.push(CVES.filter(c => c.opened > start && c.opened <= end).length);
+    resolved.push(CVES.filter(c => c.resolved && c.resolved > start && c.resolved <= end).length);
+  }
+  $("chTrend").innerHTML = legend([["Opened", C_OPEN], ["Resolved", C_RES]]) +
+    lineChart(labels, [{ name: "Opened", color: C_OPEN, vals: opened }, { name: "Resolved", color: C_RES, vals: resolved }]) +
+    dataTable(["Week ending", "Opened", "Resolved"], labels.map((l, i) => [l, opened[i], resolved[i]]));
+
+  const sevParts = SEVS.map(s => ({ name: s, color: SEV_COLOR[s], v: open.filter(c => c.sev === s).length }));
+  $("chSev").innerHTML = donut(sevParts) + dataTable(["Severity", "Open"], sevParts.map(p => [p.name, p.v]));
+
+  const slaRows = SEVS.map(s => ({ label: s + " (" + SLA[s] + "d)", over: open.filter(c => c.sev === s && isOverdue(c)).length, ok: open.filter(c => c.sev === s && !isOverdue(c)).length }));
+  $("chSla").innerHTML = legend([["Overdue", C_OVER], ["Within SLA", C_OK]]) + stackedHbars(slaRows) + dataTable(["Severity", "Overdue", "Within SLA"], slaRows.map(r => [r.label, r.over, r.ok]));
+
+  const byRepo = REPOS.map(r => ({ label: r.name, v: open.filter(c => c.repo === r.id).length })).sort((a, b) => b.v - a.v).slice(0, 8);
+  $("chRepo").innerHTML = hbars(byRepo.map(r => ({ label: r.label, v: r.v, color: C_RES, tip: `<b>${esc2(r.label)}</b><br>${r.v} open` })), { labelW: 150, aria: "Open vulnerabilities by repository" }) + dataTable(["Repository", "Open"], byRepo.map(r => [r.label, r.v]));
+
+  const stRows = STATUSES.map(s => ({ label: s, v: CVES.filter(c => c.status === s).length, color: s === "Resolved" ? "#0aac23" : s === "Manual review" ? "#fbb315" : C_RES }));
+  $("chStatus").innerHTML = hbars(stRows.map(r => ({ ...r, tip: `<b>${esc2(r.label)}</b><br>${r.v} CVEs` })), { labelW: 120, aria: "Vulnerabilities by status" }) + dataTable(["Status", "CVEs"], stRows.map(r => [r.label, r.v]));
+
+  const mttrRows = SEVS.map(s => { const a = resAll.filter(c => c.sev === s); const avg = a.length ? a.reduce((t, c) => t + (c.resolved - c.opened) / DAY, 0) / a.length : 0; return { label: s, avg: Math.round(avg * 10) / 10, sla: SLA[s], pct: Math.round(avg / SLA[s] * 100), n: a.length }; });
+  $("chMttr").innerHTML = hbars(mttrRows.map(r => ({ label: r.label, v: r.pct, marker: 100, color: r.pct <= 100 ? "#338ced" : C_OVER, text: r.avg + "d of " + r.sla + "d SLA (" + r.pct + "%)", tip: `<b>${r.label}</b><br>Avg ${r.avg} days over ${r.n} resolved<br>SLA target ${r.sla} days<br>${r.pct}% of the SLA used` })), { labelW: 80, max: 190, aria: "Average share of the SLA used to resolve, by severity" }) + dataTable(["Severity", "Avg days", "SLA days", "% of SLA used", "Resolved"], mttrRows.map(r => [r.label, r.avg, r.sla, r.pct + "%", r.n]));
+}
+
+/* ---------- ServiceNow ticket JSON for a register row ---------- */
+const SAMPLE_TICKETS_BY_CVE = { "CVE-2020-8203": () => SAMPLE_TICKET, "CVE-2020-14343": () => SAMPLE_TICKET_2, "CVE-2026-114938": () => SAMPLE_TICKET_3, "CVE-2026-99999": () => SAMPLE_TICKET_4 };
+const PRIORITY = { Critical: "1 - Critical", High: "2 - High", Medium: "3 - Moderate", Low: "4 - Low" };
+function hashNum(str, mod){ let h = 7; for (const ch of str) h = (h * 33 + ch.charCodeAt(0)) % 100000007; return h % mod; }
+function buildTicket(c){
+  const mk = SAMPLE_TICKETS_BY_CVE[c.cve];
+  if (mk) return JSON.parse(JSON.stringify(mk()));   // the four ready-made demo tickets run the full flow
+  const m = c.pkg.match(/^(.+?)\s+(\d[\w.\-]*)/);
+  const name = m ? m[1] : c.pkg, ver = m ? m[2] : "unknown";
+  const r = repoById(c.repo) || { id: c.repo, gh: null, team: "Unassigned", lead: "unknown" };
+  const rid = r.id, n = hashNum(c.cve, 9000000) + 1000000;
+  return {
+    ticket: { number: "VULN" + String(n).padStart(7, "0"), short_description: `Qualys QID-${hashNum(c.cve + "q", 900000) + 100000}: ${name} vulnerability (${c.cve})`, source: "Qualys VMDR", priority: PRIORITY[c.sev], state: "New", assignment_group: "AppSec - Dependency Remediation", opened_at: c.opened.toISOString().replace(/\.\d+Z$/, "Z") },
+    finding: {
+      qid: String(hashNum(c.cve + "q", 900000) + 100000), cve: c.cve, cvss_base: c.cvss, cvss_vector: "AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      title: `${name} vulnerability`, description: `Illustrative demo finding: ${name} ${ver} is affected by ${c.cve}.`,
+      affected_package: name, affected_version: ver, fixed_version: null, fix_available: false,
+      vendor_status: "An upstream fix exists but no updated package or image has been published to the internal JFrog repository",
+      detection_method: "Software Composition Analysis",
+      asset: { hostname: "ci-runner-" + String(hashNum(c.cve, 40) + 1).padStart(2, "0"), repo_hint: rid, ip: "10.12.44." + (hashNum(c.cve + "ip", 200) + 10), environment: "dev" }
+    },
+    cmdb_ci: { name: rid, repository_url: "https://github.com/" + (r.gh || "example-org/" + rid), owning_team: r.team, primary_contact: String(r.lead).toLowerCase().replace(/[^a-z]+/g, ".") + "@example.com" },
+    jfrog_lookup: { repository: "n/a", searched_for: `${name} > ${ver}`, result: "NOT_FOUND", message: `No updated package or image found in JFrog for ${name}` },
+    recommended_action: "Publish the fixed version to JFrog and re-run, or route to AppSec manual review.",
+    demo_note: "DEMO: generated from the CVE Register with illustrative data."
+  };
+}
+function toast(msg){
+  let t = $("apToast");
+  if (!t) { t = document.createElement("div"); t.id = "apToast"; t.style.cssText = "position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#0b0e14;border:1px solid #2c3550;color:#e7ebf3;padding:10px 16px;border-radius:10px;font-size:13px;z-index:90;box-shadow:0 8px 24px rgba(0,0,0,.5);"; document.body.appendChild(t); }
+  t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => { t.style.display = "none"; }, 2600);
+}
+async function copyText(text){
+  try { await navigator.clipboard.writeText(text); return true; } catch (_) {}
+  try { const ta = document.createElement("textarea"); ta.value = text; ta.style.cssText = "position:fixed;opacity:0;"; document.body.appendChild(ta); ta.select(); const ok = document.execCommand("copy"); ta.remove(); return ok; } catch (_) { return false; }
+}
+
+/* ---------- CVE register ---------- */
+let rgSort = { k: "due", dir: 1 };
+function slaCell(c){
+  if (c.status === "Resolved") return `<span class="sla-ok">Resolved ${c.resolved <= c.due ? "in SLA" : "late"}</span>`;
+  if (c.status === "Risk accepted") return `<span class="sla-ok">Accepted</span>`;
+  const d = daysLate(c);
+  if (d > 0) return `<span class="sla-over"><i class="fa-solid fa-triangle-exclamation"></i> ${d}d overdue</span>`;
+  if (d > -4) return `<span class="sla-soon">${-d}d left</span>`;
+  return `<span class="sla-ok">${-d}d left</span>`;
+}
+function initRegisterFilters(){
+  if ($("rgRepo").options.length <= 1) REPOS.forEach(r => $("rgRepo").add(new Option(r.name, r.id)));
+}
+function renderRegister(){
+  initRegisterFilters();
+  const q = $("rgSearch").value.trim().toLowerCase(), sev = $("rgSev").value, st = $("rgStatus").value, rp = $("rgRepo").value, od = $("rgOverdue").checked;
+  let rows = CVES.filter(c => (!sev || c.sev === sev) && (!st || c.status === st) && (!rp || c.repo === rp) && (!od || isOverdue(c)) &&
+    (!q || (c.cve + " " + c.pkg + " " + repoName(c.repo)).toLowerCase().includes(q)));
+  const key = { cve: c => c.cve, sev: c => SEVS.indexOf(c.sev), cvss: c => c.cvss, repo: c => repoName(c.repo), status: c => STATUSES.indexOf(c.status), opened: c => +c.opened, due: c => +c.due, pkg: c => c.pkg }[rgSort.k];
+  rows.sort((a, b) => { const x = key(a), y = key(b); return (x > y ? 1 : x < y ? -1 : 0) * rgSort.dir; });
+  $("rgCount").textContent = `${rows.length} of ${CVES.length} CVEs`;
+  const th = (k, l) => `<th class="sortable" data-k="${k}">${l}${rgSort.k === k ? (rgSort.dir > 0 ? " ▲" : " ▼") : ""}</th>`;
+  $("rgTable").innerHTML = `<thead><tr>${th("cve", "CVE")}${th("pkg", "Package")}${th("sev", "Severity")}${th("cvss", "CVSS")}${th("repo", "Repository")}${th("status", "Status")}${th("opened", "Opened")}${th("due", "SLA due")}<th>SLA</th><th style="text-align:right">Actions</th></tr></thead><tbody>` +
+    (rows.map(c => {
+      const sb = SAMPLE_BTN[c.cve];
+      const act = `<span style="display:inline-flex;gap:8px;align-items:center;">${sb ? `<button class="gbtn primary" data-rem="${sb}"><i class="fa-solid fa-wand-magic-sparkles"></i> ${c.status === "Resolved" || c.status === "PR raised" ? "Re-run" : "Remediate"}</button>` : ""}<button class="gbtn" data-copy="${esc2(c.cve)}" title="Copy ServiceNow ticket JSON" aria-label="Copy ServiceNow ticket JSON for ${esc2(c.cve)}"><i class="fa-regular fa-copy"></i><span class="cp-l"> Copy</span></button></span>`;
+      return `<tr><td class="mono">${esc2(c.cve)}</td><td>${esc2(c.pkg)}</td><td><span class="pill sev-${c.sev}">${c.sev}</span></td><td>${c.cvss.toFixed(1)}</td><td>${esc2(repoName(c.repo))}</td><td><span class="pill st-${c.status.replace(" ", "-")}">${c.status}</span></td><td>${fmtD(c.opened)}</td><td>${fmtD(c.due)}</td><td>${slaCell(c)}</td><td style="text-align:right;white-space:nowrap">${act}</td></tr>`;
+    }).join("") || `<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:30px;">No CVEs match these filters.</td></tr>`) + "</tbody>";
+  $("rgTable").querySelectorAll("th.sortable").forEach(h => h.onclick = () => { rgSort = { k: h.dataset.k, dir: rgSort.k === h.dataset.k ? -rgSort.dir : 1 }; renderRegister(); });
+  $("rgTable").querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => {
+    const c = CVES.find(x => x.cve === b.dataset.copy);
+    const ok = await copyText(JSON.stringify(buildTicket(c), null, 2));
+    toast(ok ? `Copied ServiceNow ticket for ${c.cve}. Paste it into Remediate CVEs.` : "Copy failed. Allow clipboard access and try again.");
+    if (ok) { const l = b.querySelector(".cp-l"), ic = b.querySelector("i"); ic.className = "fa-solid fa-check"; l.textContent = " Copied"; setTimeout(() => { ic.className = "fa-regular fa-copy"; l.textContent = " Copy"; }, 1800); }
+  });
+  $("rgTable").querySelectorAll("[data-rem]").forEach(b => b.onclick = () => { store.set("ap_pending", { sample: Number(b.dataset.rem) }); try { history.replaceState(null, "", "#remediate"); } catch (_) {} location.reload(); });
+}
+$("rgSearch").addEventListener("input", renderRegister);
+["rgSev", "rgStatus", "rgRepo", "rgOverdue"].forEach(id => $(id).addEventListener("change", renderRegister));
+$("csvBtn").onclick = () => {
+  const head = ["CVE", "Package", "Severity", "CVSS", "Repository", "Status", "Opened", "SLA due", "Resolved"];
+  const q = (v) => '"' + String(v).replace(/"/g, '""') + '"';
+  const lines = [head.map(q).join(",")].concat(CVES.map(c => [c.cve, c.pkg, c.sev, c.cvss, repoName(c.repo), c.status, c.opened.toISOString().slice(0, 10), c.due.toISOString().slice(0, 10), c.resolved ? c.resolved.toISOString().slice(0, 10) : ""].map(q).join(",")));
+  downloadFile("cve-register.csv", "text/csv;charset=utf-8", lines.join("\n"));
+};
+
+/* ---------- user management ---------- */
+let ADMIN = false, editingId = null;
+const pop = $("repoPop");
+function openCount(id){ return CVES.filter(c => c.repo === id && isOpen(c)).length; }
+function renderUsers(){
+  ADMIN = $("adminToggle").checked;
+  $("addRepoBtn").style.display = ADMIN ? "" : "none";
+  $("resetRepoBtn").style.display = ADMIN ? "" : "none";
+  $("usrTable").innerHTML = `<thead><tr><th>Repository</th><th>Type</th><th>Language</th><th>Developer</th><th>Tech lead</th><th>Team</th><th>Criticality</th><th>Open CVEs</th>${ADMIN ? "<th>Admin</th>" : ""}</tr></thead><tbody>` +
+    REPOS.map(r => {
+      const gh = !!r.gh;
+      const av = (n) => `<span class="avatar" style="background:hsl(${hue(n)},45%,38%)">${esc2(initials(n))}</span>${esc2(n)}`;
+      return `<tr class="repo-row ${gh ? "gh" : ""}" data-id="${esc2(r.id)}"><td>${gh ? `<a class="repo-link gh" href="https://github.com/${esc2(r.gh)}" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github"></i> ${esc2(r.name)}</a>` : `<span class="repo-link"><i class="fa-solid fa-cube" style="color:var(--muted)"></i> ${esc2(r.name)}</span>`}</td>
+        <td>${gh ? `<span class="pill tag-target">Remediation target</span>` : `<span class="pill tag-demo">Demo</span>`}</td><td>${esc2(r.lang)}</td><td>${av(r.dev)}</td><td>${av(r.lead)}</td><td>${esc2(r.team)}</td>
+        <td><span class="pill sev-${esc2(r.crit)}">${esc2(r.crit)}</span></td><td>${openCount(r.id)}</td>
+        ${ADMIN ? `<td style="white-space:nowrap"><button class="gbtn" data-edit="${esc2(r.id)}"><i class="fa-solid fa-pen"></i> Edit</button> <button class="gbtn danger" data-del="${esc2(r.id)}" title="Remove from list"><i class="fa-solid fa-trash"></i></button></td>` : ""}</tr>`;
+    }).join("") + "</tbody>";
+  const tb = $("usrTable");
+  tb.querySelectorAll("tr.repo-row").forEach(tr => {
+    const r = repoById(tr.dataset.id);
+    tr.addEventListener("mouseenter", (e) => showPop(r, tr));
+    tr.addEventListener("mouseleave", () => { pop.style.display = "none"; });
+    if (r.gh) tr.addEventListener("click", (e) => { if (e.target.closest("button,a")) return; window.open("https://github.com/" + r.gh, "_blank", "noopener"); });
+  });
+  tb.querySelectorAll("[data-edit]").forEach(b => b.onclick = (e) => { e.stopPropagation(); openModal(b.dataset.edit); });
+  tb.querySelectorAll("[data-del]").forEach(b => b.onclick = (e) => {
+    e.stopPropagation();
+    const r = repoById(b.dataset.del);
+    if (!confirm(`Remove ${r.name} from the list? (Demo data only)`)) return;
+    REPOS = REPOS.filter(x => x.id !== r.id); store.set("ap_repos", REPOS);
+    addAudit("Admin", "Removed repository", r.name); renderUsers();
+  });
+}
+function showPop(r, tr){
+  const rect = tr.getBoundingClientRect();
+  pop.innerHTML = `<h5>${r.gh ? '<i class="fa-brands fa-github"></i> ' : '<i class="fa-solid fa-cube"></i> '}${esc2(r.name)}</h5>
+    <div class="row"><span>Developer</span><b>${esc2(r.dev)}</b></div><div class="row"><span>Tech lead</span><b>${esc2(r.lead)}</b></div><div class="row"><span>Team</span><b>${esc2(r.team)}</b></div>
+    <div class="row"><span>Open CVEs</span><b>${openCount(r.id)}</b></div>
+    <div class="go">${r.gh ? `<i class="fa-solid fa-arrow-up-right-from-square"></i> Click to open github.com/${esc2(r.gh)}` : `<span style="color:var(--muted)">Demo repository, no GitHub link</span>`}</div>`;
+  pop.style.display = "block";
+  const top = rect.bottom + 8 + pop.offsetHeight > window.innerHeight ? rect.top - pop.offsetHeight - 8 : rect.bottom + 8;
+  pop.style.top = Math.max(8, top) + "px"; pop.style.left = Math.min(rect.left + 40, window.innerWidth - 320) + "px";
+}
+$("adminToggle").onchange = () => { store.set("ap_admin", $("adminToggle").checked); renderUsers(); };
+const rm = $("repoModal");
+function openModal(id){
+  editingId = id;
+  const r = id ? repoById(id) : { name: "", dev: "", lead: "", team: "", lang: "", crit: "Medium" };
+  $("rmTitle").textContent = id ? "Edit " + r.name : "Add repository";
+  $("rmName").value = r.name; $("rmDev").value = r.dev; $("rmLead").value = r.lead; $("rmTeam").value = r.team; $("rmLang").value = r.lang; $("rmCrit").value = r.crit;
+  rm.classList.add("open"); $("rmName").focus();
+}
+$("rmCancel").onclick = () => rm.classList.remove("open");
+rm.addEventListener("click", (e) => { if (e.target === rm) rm.classList.remove("open"); });
+$("rmSave").onclick = () => {
+  const v = { name: $("rmName").value.trim(), dev: $("rmDev").value.trim(), lead: $("rmLead").value.trim(), team: $("rmTeam").value.trim(), lang: $("rmLang").value.trim() || "—", crit: $("rmCrit").value };
+  if (!v.name || !v.dev || !v.lead) { alert("Name, developer and tech lead are required."); return; }
+  if (editingId) {
+    const r = repoById(editingId); const before = r.name;
+    Object.assign(r, v); addAudit("Admin", "Edited repository", before + (before !== v.name ? " → " + v.name : ""));
+  } else {
+    const id = v.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-" + Date.now().toString(36).slice(-3);
+    REPOS.push({ id, gh: null, ...v }); addAudit("Admin", "Added repository", v.name);
+  }
+  store.set("ap_repos", REPOS); rm.classList.remove("open"); renderUsers();
+};
+$("addRepoBtn").onclick = () => openModal(null);
+$("resetRepoBtn").onclick = () => { if (!confirm("Reset repositories to the original demo data?")) return; REPOS = JSON.parse(JSON.stringify(DEFAULT_REPOS)); store.del("ap_repos"); renderUsers(); };
+
+/* ---------- audit log ---------- */
+function renderAudit(){
+  $("auditTable").innerHTML = `<thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead><tbody>` +
+    auditRows().map(a => `<tr><td>${a.at.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" })}</td><td>${a.who === "AI agent" ? '<i class="fa-solid fa-robot" style="color:var(--accent)"></i> ' : '<i class="fa-regular fa-user"></i> '}${esc2(a.who)}</td><td>${esc2(a.what)}</td><td style="color:var(--muted)">${esc2(a.target)}${a.link ? ` <a href="${esc2(a.link)}" target="_blank" rel="noopener noreferrer" style="color:#8fb2ff;white-space:nowrap">Open PR ↗</a>` : ""}</td></tr>`).join("") + "</tbody>";
+}
+
+/* ---------- integrations ---------- */
+async function renderIntegrations(){
+  let health = null, jf = null;
+  try { const r = await fetch("http://localhost:8787/api/health"); if (r.ok) health = await r.json(); } catch (_) {}
+  try { const r = await fetch("http://localhost:8787/api/jfrog/catalog?package=lodash"); if (r.ok) jf = await r.json(); } catch (_) {}
+  const ic = (icon, name, state, color, text) => `<div class="icard"><div class="top"><div class="ic"><i class="${icon}"></i></div><div><b>${name}</b><div style="font-size:12px;color:var(--muted)"><span class="dot" style="background:${color}"></span>${state}</div></div></div><p>${text}</p></div>`;
+  const G = "#0aac23", A = "#fbb315", R = "#dc3c3d", M = "#6b7390";
+  $("igrid").innerHTML =
+    ic("fa-solid fa-server", "Automation API", health ? "Connected" : "Offline", health ? G : R, health ? `Local API on port 8787 is running. Owner: ${esc2(health.owner || "n/a")}.` : "Start it with <code>npm start</code> in the project folder.") +
+    ic("fa-brands fa-github", "GitHub", health && health.githubAuthenticated ? "Authenticated" : health ? "Not authenticated" : "Unknown", health && health.githubAuthenticated ? G : health ? A : M, "Creates branches, patches files and opens pull requests in the three target repositories.") +
+    ic("fa-solid fa-box-archive", "JFrog Artifactory", jf ? "Catalog reachable" : "Not reachable", jf ? G : A, "Checks for an already-published fixed npm, PyPI or Docker artifact before patching.") +
+    ic("fa-solid fa-shield-virus", "Qualys VMDR", "Simulated", M, "Vulnerability findings arrive as sample tickets in this prototype.") +
+    ic("fa-solid fa-ticket", "ServiceNow", "Simulated", M, "Tickets and CMDB configuration items come from the sample JSON files.");
+}
+
+/* ---------- policies ---------- */
+function renderPolicies(){
+  $("slaTable").innerHTML = `<table class="dtbl"><thead><tr><th>Severity</th><th>CVSS</th><th>Deadline</th></tr></thead><tbody>${[["Critical", "9.0–10.0"], ["High", "7.0–8.9"], ["Medium", "4.0–6.9"], ["Low", "0.1–3.9"]].map(r => `<tr><td><span class="pill sev-${r[0]}">${r[0]}</span></td><td>${r[1]}</td><td>${SLA[r[0]]} days</td></tr>`).join("")}</tbody></table>`;
+  const pol = store.get("ap_policies", {});
+  const items = [
+    ["gate1", "Developer approval before any patch", "The agent never changes code until a developer approves.", true, true],
+    ["gate2", "Second approval before raising a PR", "Required after the sandbox tests pass.", true, true],
+    ["jfrog", "Check JFrog for a fixed artifact first", "Prefer an already-published fixed package or image over a new build.", true, false],
+    ["manual", "Route no-fix CVEs to AppSec manual review", "When no fixed version exists anywhere, escalate instead of guessing.", true, false],
+    ["notify", "Notify the tech lead when an SLA is breached", "Demo only, no message is sent in this prototype.", false, false]
+  ];
+  $("guardrails").innerHTML = items.map(i => { const on = i[4] ? true : (pol[i[0]] != null ? pol[i[0]] : i[3]); return `<div class="prow"><div>${i[1]}<small>${i[2]}${i[4] ? " (locked)" : ""}</small></div><label class="switch"><input type="checkbox" data-pol="${i[0]}" ${on ? "checked" : ""} ${i[4] ? "disabled" : ""}><span class="trk"></span></label></div>`; }).join("");
+  $("guardrails").querySelectorAll("[data-pol]").forEach(c => c.onchange = () => { const p = store.get("ap_policies", {}); p[c.dataset.pol] = c.checked; store.set("ap_policies", p); });
+}
+
+/* ---------- AI assistant (local, rule-based) ---------- */
+let chatReady = false;
+const CHIPS = ["How many critical CVEs are overdue?", "Which repository has the most open CVEs?", "Who owns billing-api?", "Tell me about CVE-2020-8203", "Summarise our SLA performance", "How does remediation work?", "What happens when no fix is available?"];
+function addMsg(who, html){ const d = document.createElement("div"); d.className = "msg " + who; d.innerHTML = html; $("msgs").appendChild(d); $("msgs").scrollTop = $("msgs").scrollHeight; return d; }
+function initChat(){
+  if (chatReady) return; chatReady = true;
+  addMsg("bot", "Hi, I'm the remediation assistant. I can answer questions about the CVE register, SLAs, repository owners and how the agent works. Try one of the suggestions on the right.");
+  $("chips").innerHTML = `<div style="font-size:12px;color:var(--muted);margin-bottom:2px;">Suggested questions</div>` + CHIPS.map(c => `<button class="chip">${esc2(c)}</button>`).join("");
+  $("chips").querySelectorAll(".chip").forEach(b => b.onclick = () => ask(b.textContent));
+}
+function ask(q){
+  if (!q.trim()) return;
+  addMsg("me", esc2(q)); $("chatInput").value = "";
+  const t = addMsg("bot", "…");
+  setTimeout(() => { t.innerHTML = answer(q); $("msgs").scrollTop = $("msgs").scrollHeight; }, 350);
+}
+$("chatForm").onsubmit = (e) => { e.preventDefault(); ask($("chatInput").value); };
+function answer(q){
+  CVES = loadCves();
+  const s = q.toLowerCase(), open = CVES.filter(isOpen), over = open.filter(isOverdue);
+  const m = q.match(/CVE-\d{4}-\d{4,7}/i);
+  if (m) {
+    const c = CVES.find(x => x.cve.toLowerCase() === m[0].toLowerCase());
+    if (!c) return `I don't have <b>${esc2(m[0].toUpperCase())}</b> in the register. It may not be tracked yet.`;
+    const r = repoById(c.repo);
+    return `<b>${c.cve}</b> · ${esc2(c.pkg)}\nSeverity: ${c.sev} (CVSS ${c.cvss.toFixed(1)})\nRepository: ${esc2(r ? r.name : c.repo)}${r ? " · owner " + esc2(r.dev) + ", lead " + esc2(r.lead) : ""}\nStatus: <b>${c.status}</b>\nOpened ${fmtD(c.opened)} · SLA due ${fmtD(c.due)}${isOverdue(c) ? ` · <b style="color:#ff8a8b">${daysLate(c)} days overdue</b>` : ""}${SAMPLE_BTN[c.cve] ? "\n\nYou can run this one from the CVE Register with the Remediate button." : ""}`;
+  }
+  const rn = REPOS.find(r => s.includes(r.name.toLowerCase()) || s.includes(r.id));
+  if (rn && /(who|owner|own|lead|developer|dev|team)/.test(s)) return `<b>${esc2(rn.name)}</b>\nDeveloper: ${esc2(rn.dev)}\nTech lead: ${esc2(rn.lead)}\nTeam: ${esc2(rn.team)}\nOpen CVEs: ${openCount(rn.id)}${rn.gh ? "\nGitHub: github.com/" + esc2(rn.gh) : "\n(Demo repository, no GitHub link)"}`;
+  if (rn) { const l = open.filter(c => c.repo === rn.id); return `<b>${esc2(rn.name)}</b> has <b>${l.length}</b> open CVE${l.length === 1 ? "" : "s"}${l.length ? ":\n" + l.map(c => `• ${c.cve} (${c.sev}, ${c.status})`).join("\n") : "."}`; }
+  const sevQ = SEVS.find(x => s.includes(x.toLowerCase()));
+  if (/overdue|breach|late|past due|sla/.test(s) && !/summar|perform/.test(s)) {
+    const l = sevQ ? over.filter(c => c.sev === sevQ) : over;
+    return `<b>${l.length}</b> ${sevQ ? sevQ.toLowerCase() + " " : ""}CVE${l.length === 1 ? " is" : "s are"} overdue.${l.length ? "\n" + l.sort((a, b) => daysLate(b) - daysLate(a)).slice(0, 6).map(c => `• ${c.cve} · ${esc2(repoName(c.repo))} · ${daysLate(c)}d late (${c.status})`).join("\n") : ""}`;
+  }
+  if (/summar|perform|mttr|how are we|posture|overview/.test(s)) {
+    const res = CVES.filter(c => c.status === "Resolved" && c.resolved), within = res.filter(c => c.resolved <= c.due).length;
+    const avg = res.length ? res.reduce((a, c) => a + (c.resolved - c.opened) / DAY, 0) / res.length : 0;
+    return `<b>Posture summary</b>\nOpen: ${open.length} (${open.filter(c => c.sev === "Critical").length} critical)\nOverdue: ${over.length}\nResolved: ${res.length}, ${res.length ? Math.round(within / res.length * 100) : 0}% within SLA\nAverage time to resolve: ${avg.toFixed(1)} days`;
+  }
+  if (/most|top|worst|highest/.test(s) && /repo|service|project/.test(s)) {
+    const t = REPOS.map(r => ({ r, n: openCount(r.id) })).sort((a, b) => b.n - a.n).slice(0, 3);
+    return `Repositories with the most open CVEs:\n` + t.map((x, i) => `${i + 1}. <b>${esc2(x.r.name)}</b>: ${x.n}`).join("\n");
+  }
+  if (sevQ || /how many|count|open/.test(s)) {
+    if (sevQ) { const l = open.filter(c => c.sev === sevQ); return `<b>${l.length}</b> ${sevQ.toLowerCase()} CVE${l.length === 1 ? " is" : "s are"} open.${l.length ? "\n" + l.slice(0, 6).map(c => `• ${c.cve} · ${esc2(repoName(c.repo))} · ${c.status}`).join("\n") : ""}`; }
+    return `<b>${open.length}</b> CVEs are open across ${new Set(open.map(c => c.repo)).size} repositories: ` + SEVS.map(x => open.filter(c => c.sev === x).length + " " + x.toLowerCase()).join(", ") + ".";
+  }
+  if (/resolved|fixed|closed/.test(s)) { const r = CVES.filter(c => c.status === "Resolved"); return `<b>${r.length}</b> CVEs are resolved. The agent raised PRs for the ones that came through the Remediate CVEs flow.`; }
+  if (/no fix|not available|manual|unfixed|jfrog/.test(s)) return `When no fixed package or image exists, the agent searches JFrog first. If nothing is found it tells you no updated artifact exists, skips patching and routes the ticket to <b>AppSec manual review</b>. Nothing is changed in the repo.`;
+  if (/how|work|flow|process|step|pipeline/.test(s)) return `<b>How remediation works</b>\n1. A Qualys or ServiceNow ticket arrives\n2. The agent matches the asset to a connected repo\n3. It checks JFrog for an already-published fixed artifact\n4. A developer approves the patch\n5. Sandbox tests run\n6. A second approval is asked before raising the PR\n7. The agent opens the PR, CI runs, and the result is verified\n8. A downloadable report covers every step`;
+  if (/help|what can you/.test(s)) return `I can answer questions about open and overdue CVEs, severities, repository owners, SLA performance, and how the remediation flow works. Ask about a specific CVE ID or repo too.`;
+  return `I'm a small local demo assistant, so I may not understand that one. Try asking about overdue CVEs, a specific CVE ID, a repository owner, SLA performance, or how remediation works.`;
+}
+
+/* ---------- hook: finished remediation runs update the register ---------- */
+window.AP_onRunFinished = function(run){
+  try {
+    const f = run.ticket && run.ticket.finding, cve = f && f.cve;
+    if (!cve) return;
+    const out = run.outcome || "";
+    let status = null;
+    if (/CI passed/.test(out)) status = "Resolved";
+    else if (/pull request opened/i.test(out)) status = "PR raised";
+    else if (/manual review/i.test(out)) status = "Manual review";
+    else if (/declined|Denied/i.test(out)) status = "In progress";
+    const ov = store.get("ap_cve_overrides", {});
+    if (status && RAW.some(r => r[0] === cve)) { ov[cve] = { status, resolvedAt: status === "Resolved" ? new Date().toISOString() : null }; store.set("ap_cve_overrides", ov); }
+    CVES = loadCves(); updateNavBadge();
+  } catch (_) {}
+};
+
+/* ---------- API status mirrored in the sidebar ---------- */
+setInterval(() => {
+  const a = $("apiStatus"), s = $("sideApi");
+  if (a && s) s.innerHTML = a.innerHTML.replace(/<i[^>]*><\/i>/, '<span class="dot" style="background:' + (/offline/i.test(a.textContent) ? "var(--red)" : /checking/i.test(a.textContent) ? "var(--amber)" : "var(--green)") + '"></span>');
+}, 1200);
+
+/* ---------- boot ---------- */
+$("adminToggle").checked = !!store.get("ap_admin", false);
+go((location.hash || "").replace("#", "") || "dashboard");
+const pending = store.get("ap_pending", null);
+if (pending) {
+  store.del("ap_pending"); go("remediate");
+  const lb = $("loadSample" + pending.sample + "Btn");
+  if (lb) { lb.click(); setTimeout(() => $("prescreenBtn").click(), 150); }
+}
+window.addEventListener("hashchange", () => { const v = (location.hash || "").replace("#", ""); const cur = document.querySelector(".view.active"); if (VIEWS.includes(v) && (!cur || cur.id !== "view-" + v)) go(v); });
+})();
 </script>
 </body>
 </html>
